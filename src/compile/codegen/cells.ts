@@ -34,6 +34,8 @@ interface CellBody {
 function cellBody(ir: MathJson, scope: Scope): CellBody {
   const emitter = new Emitter(scope);
   const sp = scope.qualified ? 'sp.' : '';
+  scope.needsPiecewise = false;
+  const previousOperators = scope.operatorSymbols.size;
   const preDefined = new Set(scope.decls.defined);
   // Reserve the cell's own names (and worksheet Assign/Def targets) so
   // constants of integration start at the first free capital.
@@ -76,6 +78,7 @@ function cellBody(ir: MathJson, scope: Scope): CellBody {
     const errorsAt = scope.errorCount;
     scope.beginStatement();
     const out = emitStatement(stmt, emitter);
+    if (out.silent) scope.hasPython = true;
     scope.finishStatement(out.lines.length > 0 && scope.errorCount === errorsAt);
     // Every issue raised while emitting this statement — notes included,
     // so unbound issues can anchor at the line that produced them.
@@ -169,6 +172,26 @@ function cellBody(ir: MathJson, scope: Scope): CellBody {
         ? `${ident} = globals().setdefault(${JSON.stringify(ident)}, ${sp}MatrixSymbol(${JSON.stringify(raw)}, ${sp}Symbol("n", integer=True, positive=True), ${sp}Symbol("n", integer=True, positive=True)))`
         : `${ident} = ${sp}MatrixSymbol(${JSON.stringify(raw)}, ${sp}Symbol("n", integer=True, positive=True), ${sp}Symbol("n", integer=True, positive=True))`,
     );
+
+  if (scope.needsPiecewise)
+    defs.push([
+      'def _mc_piecewise(branches):',
+      '    pieces = []',
+      '    for condition, expression in branches:',
+      '        cond = condition()',
+      `        if cond is False or cond is ${sp}false:`,
+      '            continue',
+      `        if cond is True or cond is ${sp}true:`,
+      '            if not pieces:',
+      '                return expression()',
+      '            pieces.append((expression(), True))',
+      '            break',
+      '        pieces.append((expression(), cond))',
+      `    return ${sp}Piecewise(*pieces) if pieces else ${sp}nan`,
+    ].join('\n'));
+
+  for (const [ident, name] of [...scope.operatorSymbols].slice(previousOperators))
+    defs.push(`${ident} = ${sp}Dummy(${JSON.stringify(name)})`);
 
   return { defs, parts, newNames };
 }

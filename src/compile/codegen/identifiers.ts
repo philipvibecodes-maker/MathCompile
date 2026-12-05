@@ -28,9 +28,10 @@ const RESERVED_IDENTS = new Set([
   'plot3d_parametric_line', 'plot3d_parametric_surface', 'plot_parametric',
   'root', 'solve', 'solveset', 'sqrt', 'symbols', 'totient', 'true', 'zeta',
   // Python globals used by emitted code and runtime cleanup.
+  'Dummy', 'Float', 'Integer', 'sympify', '_mc_piecewise',
   'range', 'len', 'list', 'tuple', 'dict', 'set', 'str', 'int', 'float',
   'bool', 'type', 'isinstance', 'getattr', 'hasattr', 'sorted', 'any', 'all',
-  'enumerate', 'zip', 'min', 'max', 'abs', 'sum', 'Exception',
+  'enumerate', 'zip', 'map', 'min', 'max', 'abs', 'sum', 'Exception',
   ...NOTATION.flatMap((n) => Array.from((n.leafSet ?? '').matchAll(/\{sp\}([A-Za-z_]\w*)/g), (m) => m[1])),
   ...NOTATION.flatMap((n) =>
     [n.sympy, n.callSympy, n.inverse, n.constant].flatMap((target) =>

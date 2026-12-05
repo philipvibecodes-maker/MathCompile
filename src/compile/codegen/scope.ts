@@ -1,6 +1,7 @@
 import type { Issue, MathJson } from '../ir';
 import type { PyFnEntry } from '../pydefs';
 import { numberedIdent, pyIdent } from './identifiers';
+import { CONSTANTS } from '../notation';
 import { allNames } from './analysis';
 import { collectDeclared } from './declarations';
 
@@ -13,6 +14,29 @@ import { collectDeclared } from './declarations';
 type BindingKind = 'symbol' | 'function' | 'matrix' | 'value' | 'definedFunction';
 
 export class Scope {
+  needsPiecewise = false;
+  hasPython = false;
+  readonly operatorSymbols = new Map<string, string>();
+  private operatorLocals = new Map<string, string>();
+
+  isLocal(name: string): boolean {
+    return this.emit.bound.has(name) || this.emit.lambdaBound.has(name);
+  }
+
+  hasKind(kind: 'matrixNames' | 'matrixDims' | 'listNames' | 'setNames' | 'finiteNames' | 'scalarNames', name: string): boolean {
+    return !this.isLocal(name) && this.kinds[kind].has(name);
+  }
+
+  operatorIdent(name: string): string | undefined {
+    return this.operatorLocals.get(name);
+  }
+
+  private validateBinders(names: readonly string[]): void {
+    for (const name of names)
+      if (name === 'e' || name === 'ImaginaryUnit' || Object.hasOwn(CONSTANTS, name))
+        this.flag('error', `${JSON.stringify(name)} is reserved and cannot bind a variable`);
+  }
+
   private readonly identifiers = new Map<string, string>();
   private readonly occupied = new Set<string>();
   private localIdentifiers = new Map<string, string>();
@@ -90,6 +114,7 @@ export class Scope {
 
   /** Function parameters have an independent, temporary Python namespace. */
   withParameters<T>(names: readonly string[], fn: () => T): T {
+    this.validateBinders(names);
     const saved = this.localIdentifiers;
     const locals = new Map<string, string>();
     const used = new Set(this.occupied);
@@ -218,6 +243,8 @@ export class Scope {
      * `List` IR node, not a sympy Set) — set ops must splat it
      * (`sp.FiniteSet(*B)`); `FiniteSet(B)` raises TypeError. */
     listNames: Set<string>;
+    /** Math assignments known to hold a SymPy scalar. */
+    scalarNames: Set<string>;
     /** Dependent variables — names declared as functions through
      * derivative notation (`\dot{x}`, `D(x,t)`, `y'`, `f^{(n)}`). A
      * bare reference is the value `x(t)`, never the unapplied
@@ -287,6 +314,7 @@ export class Scope {
       setNames: new Set(),
       finiteNames: new Set(),
       listNames: new Set(),
+      scalarNames: new Set(),
       depVars: new Set(),
       assumptions: new Map(),
       matrixDims: new Map(),
@@ -345,7 +373,7 @@ export class Scope {
    * differentiate w.r.t. it — `decls.defined` alone can't tell the two
    * apart, since it also covers every emitted decl line. */
   isValueBound(name: string): boolean {
-    return this.bindings.get(name) === 'value' && !this.emit.lambdaParams.has(name);
+    return !this.isLocal(name) && this.bindings.get(name) === 'value' && !this.emit.lambdaParams.has(name);
   }
 
   /** Claim `name` as a function — the Def/Declare/colon-def binding
@@ -361,6 +389,7 @@ export class Scope {
     this.kinds.matrixNames.delete(name);
     this.kinds.matrixDims.delete(name);
     this.kinds.listNames.delete(name);
+    this.kinds.scalarNames.delete(name);
     this.kinds.setNames.delete(name);
     this.kinds.finiteNames.delete(name);
     this.kinds.depVars.delete(name);
@@ -438,7 +467,7 @@ export class Scope {
    * line for statements that applied the name before this Assign. */
   bindAssigned(
     name: string,
-    value: { matrix: boolean; set: boolean; finite: boolean; list: boolean },
+    value: { matrix: boolean; set: boolean; finite: boolean; list: boolean; scalar: boolean },
   ): void {
     this.decls.defined.add(name);
     this.ident(name);
@@ -449,6 +478,7 @@ export class Scope {
       [this.kinds.setNames, value.set],
       [this.kinds.finiteNames, value.finite],
       [this.kinds.listNames, value.list],
+      [this.kinds.scalarNames, value.scalar],
     ] as const) {
       if (on) names.add(name);
       else names.delete(name);
@@ -482,6 +512,24 @@ export class Scope {
     for (const name of this.decls.declared) this.emit.constNames.add(name);
   }
 
+  /** Capture the surrounding scope for bounds emitted inside an operator. */
+  outsideOperator(): <T>(fn: () => T) => T {
+    const bound = this.emit.lambdaBound;
+    const locals = this.operatorLocals;
+    return (fn) => {
+      const savedBound = this.emit.lambdaBound;
+      const savedLocals = this.operatorLocals;
+      this.emit.lambdaBound = bound;
+      this.operatorLocals = locals;
+      try {
+        return fn();
+      } finally {
+        this.emit.lambdaBound = savedBound;
+        this.operatorLocals = savedLocals;
+      }
+    };
+  }
+
   // ---- call-stack bindings (save/restore — never in-place) ---------
 
   /** Run `fn` with `vars` added to the Python-local bound set
@@ -509,17 +557,74 @@ export class Scope {
     }
   }
 
+  /** Bind mangled index names for an operator body. Symbolic indices are
+   * emitted as cell declarations. Iteration targets use Python's own scope. */
+  withIndices<T>(vars: readonly string[], fn: () => T, declareSymbols = false): T {
+    if (vars.length === 0) return fn();
+    this.validateBinders(vars);
+    const savedBound = this.emit.lambdaBound;
+    const savedLocals = this.operatorLocals;
+    const locals = new Map(savedLocals);
+    const taken = new Set([
+      ...this.occupied,
+      ...this.localIdentifiers.values(),
+      ...savedLocals.values(),
+      ...[...this.emit.constNames].map(pyIdent),
+    ]);
+    for (const name of new Set(vars)) {
+      const base = `_${pyIdent(name).replace(/^_+/, '')}`;
+      let ident = base;
+      let suffix = 2;
+      while (taken.has(ident)) ident = numberedIdent(base, suffix++);
+      taken.add(ident);
+      locals.set(name, ident);
+      if (declareSymbols) {
+        this.occupied.add(ident);
+        this.operatorSymbols.set(ident, name);
+      }
+    }
+    this.emit.lambdaBound = new Set([...savedBound, ...vars]);
+    this.operatorLocals = locals;
+    try {
+      return fn();
+    } finally {
+      this.operatorLocals = savedLocals;
+      this.emit.lambdaBound = savedBound;
+    }
+  }
+
+  withIndexSymbols<T>(vars: readonly string[], fn: () => T): T {
+    return this.withIndices(vars, fn, true);
+  }
+
   /** Run `fn` with `vars` added to the operator-bound set
    * (Sum/Product/Integrate/Limit/D variables — a bound `i` stays an
    * ordinary Symbol instead of resolving to the imaginary unit). */
-  withLambdaBound<T>(vars: readonly string[], fn: () => T): T {
+  withLambdaBound<T>(vars: readonly string[], fn: () => T, reuseOperator = false): T {
     if (vars.length === 0) return fn();
+    this.validateBinders(vars);
     const saved = this.emit.lambdaBound;
+    const locals = this.operatorLocals;
+    this.operatorLocals = new Map(locals);
+    for (const name of new Set(vars)) {
+      if (reuseOperator && this.emit.lambdaBound.has(name)) continue;
+      const kind = this.bindings.get(name);
+      if (this.isLocal(name) || name === 'e' || this.hasPython || (kind !== undefined && kind !== 'symbol') ||
+          (!reuseOperator && this.kinds.assumptions.has(name)) || this.kinds.matrixDims.has(name) || this.py.fns.has(name)) {
+        const key = `_mc_bound_${this.cell}_${this.operatorSymbols.size}`;
+        let ident = key;
+        while (this.occupied.has(ident)) ident += '_';
+        this.occupied.add(ident);
+        this.operatorLocals.set(name, ident);
+        this.operatorSymbols.set(ident, name);
+      }
+    }
     this.emit.lambdaBound = new Set([...saved, ...vars]);
     try {
       return fn();
     } finally {
       this.emit.lambdaBound = saved;
+      this.operatorLocals = locals;
     }
   }
 

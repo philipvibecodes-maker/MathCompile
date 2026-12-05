@@ -5,6 +5,7 @@ import { unquote } from '../ir';
 import {
   CALL_RENAMES,
   CONSTANTS,
+  CE_DISPLAY_NAMES,
   LEAF_SETS,
   MATRIX_METHODS,
   SET_CONSTRAINTS,
@@ -13,7 +14,7 @@ import {
   SP_FUNC_MIN_ARGS,
   SP_FUNCS,
 } from '../notation';
-import { freeNames, isIntExpr } from './analysis';
+import { freeNames, isIntExpr, isVariableName } from './analysis';
 import { emitBoundOperator } from './bound-operators';
 import { emitCollection } from './collections';
 import { emitDerivative } from './derivatives';
@@ -21,10 +22,10 @@ import { emitFunction } from './functions';
 import { BOOLISH_HEADS, CMP_NESTABLE_HEADS, SETISH_OP_HEADS, UNPARSEABLE_MSG } from './heads';
 import { pythonName } from './identifiers';
 import {
-  asInt,
   headOf,
   isArr,
   isHead,
+  isNum,
   isStr,
   matrixValuedNode,
   missingArg,
@@ -50,7 +51,7 @@ export class Emitter {
   private matrixRef(node: MathJson | undefined): boolean {
     return (
       isStr(node) &&
-      (this.scope.kinds.matrixNames.has(node) || this.scope.kinds.matrixDims.has(node))
+      (this.scope.hasKind('matrixNames', node) || this.scope.hasKind('matrixDims', node))
     );
   }
 
@@ -58,7 +59,7 @@ export class Emitter {
    * returns the dim or null. An explicit `I_n = …` binding wins
    * (`defined` covers assign/def targets). */
   private identityDim(node: MathJson | undefined): string | null {
-    if (!isStr(node) || this.scope.decls.defined.has(node)) return null;
+    if (!isStr(node) || this.scope.isLocal(node) || this.scope.decls.defined.has(node)) return null;
     const m = /^I_(\d+)$/.exec(node);
     return m ? m[1] : null;
   }
@@ -75,8 +76,8 @@ export class Emitter {
       node,
       (name) =>
         this.matrixRef(name) ||
-        this.scope.emit.matrixFns.has(name) ||
-        (minted && this.scope.bindings.get(name) === 'matrix') ||
+        (!this.scope.isLocal(name) && this.scope.emit.matrixFns.has(name)) ||
+        (minted && !this.scope.isLocal(name) && this.scope.bindings.get(name) === 'matrix') ||
         this.identityDim(name) !== null,
     );
   }
@@ -93,8 +94,8 @@ export class Emitter {
     // abstract path must not claim it).
     if (isStr(node))
       return (
-        this.scope.kinds.matrixNames.has(node) ||
-        this.scope.emit.matrixFns.has(node)
+        this.scope.hasKind('matrixNames', node) ||
+        (!this.scope.isLocal(node) && this.scope.emit.matrixFns.has(node))
       );
     if (!isArr(node)) return false;
     const operands = node.slice(1) as MathJson[];
@@ -132,7 +133,7 @@ export class Emitter {
             this.concreteMatrix(a) ||
             this.matrixValued(a, true) ||
             isHead(a, 'List') ||
-            (isStr(a) && this.scope.kinds.listNames.has(a)),
+            (isStr(a) && this.scope.hasKind('listNames', a)),
         );
       default:
         return false;
@@ -150,10 +151,10 @@ export class Emitter {
     if (
       isHead(n, 'List') ||
       isHead(n, 'Tuple') ||
-      (isStr(n) && this.scope.kinds.listNames.has(n))
+      (isStr(n) && this.scope.hasKind('listNames', n))
     )
       return { t: `${this.sp}Matrix(${this.emit(n)})`, abstract: false };
-    if (isStr(n) && this.scope.kinds.matrixNames.has(n))
+    if (isStr(n) && this.scope.hasKind('matrixNames', n))
       return { t: this.emit(n), abstract: false };
     if (this.identityDim(n))
       return { t: this.emit(n), abstract: false };
@@ -221,12 +222,26 @@ export class Emitter {
       return `${rows.length}, ${cols}`;
     }
     if (isStr(node)) {
-      const dim = this.scope.kinds.matrixDims.get(node);
+      const dim = this.scope.isLocal(node) ? undefined : this.scope.kinds.matrixDims.get(node);
       if (dim) return `${dim[0]}, ${dim[1]}`;
-      if (this.scope.kinds.matrixNames.has(node))
+      if (this.scope.hasKind('matrixNames', node))
         return `*${this.emit(node)}.shape`;
     }
     return null;
+  }
+
+  /** A calculus coordinate must stay symbolic after the worksheet assigns a value. */
+  private calculusCoordinate(name: string, declare = true): string {
+    const fallback = `${this.sp}Symbol(${JSON.stringify(name)})`;
+    if (this.scope.isValueBound(name) || this.scope.emit.functions.has(name) ||
+        this.scope.bindings.get(name) === 'matrix' || this.scope.hasKind('matrixDims', name))
+      return fallback;
+    if (!declare && !this.scope.emit.symbols.has(name) && !this.scope.isLocal(name))
+      return fallback;
+    const coordinate = this.sym(name);
+    return this.scope.hasPython || this.scope.emit.bound.has(name)
+      ? `(${coordinate} if isinstance(${coordinate}, ${this.sp}Symbol) else ${fallback})`
+      : coordinate;
   }
 
   /** SymPy constant: qualified in `import sympy as sp` mode; Python
@@ -237,6 +252,8 @@ export class Emitter {
   }
 
   sym(name: string): string {
+    const operator = this.scope.operatorIdent(name);
+    if (operator !== undefined) return operator;
     // A bare `i` in value position is the imaginary unit (i^2 -> -1,
     // e^{i\pi} -> -1); only a bound operator/def variable or an
     // `i = …` assignment keeps it an ordinary symbol.
@@ -367,13 +384,14 @@ export class Emitter {
   private matrixArg(node: MathJson, op: string): string | null {
     if (!isStr(node)) return this.emit(node, PREC_ATOM);
     if (
+      this.scope.isLocal(node) ||
       (!this.matrixRef(node) && (
         this.scope.bindings.get(node) === 'symbol' ||
         this.scope.bindings.get(node) === 'function' ||
         this.scope.bindings.get(node) === 'definedFunction')) ||
       (this.scope.decls.defined.has(node) &&
-        !this.scope.kinds.matrixNames.has(node) &&
-        !this.scope.kinds.matrixDims.has(node))
+        !this.scope.hasKind('matrixNames', node) &&
+        !this.scope.hasKind('matrixDims', node))
     ) {
       this.scope.flag('error', `${op} needs a matrix — ${node} is a scalar here`);
       return this.emit(node, PREC_ATOM);
@@ -386,16 +404,21 @@ export class Emitter {
    * undefined when neither side is a bare variable. */
   relationalDomain(
     cond: MathJson | undefined,
+    variable?: string,
   ): [string, string] | undefined {
     if (!isArr(cond) || cond.length !== 3) return undefined;
     const head = headOf(cond) ?? '';
     let v: string;
     let b: MathJson;
     let dir = head;
-    if (isStr(cond[1])) {
+    const candidate = (node: MathJson): node is string =>
+      isVariableName(node) && (variable === undefined
+        ? !this.scope.isValueBound(node)
+        : node === variable);
+    if (candidate(cond[1])) {
       v = cond[1];
       b = cond[2];
-    } else if (isStr(cond[2])) {
+    } else if (candidate(cond[2])) {
       v = cond[2];
       b = cond[1];
       dir =
@@ -493,6 +516,27 @@ export class Emitter {
     this.scope.assume(member, c.kwargs);
   }
 
+  /** A membership statement can refine a symbol introduced in an earlier cell. */
+  refineMembership(node: MathJson): string | undefined {
+    if (!isHead(node, 'Element') || !isStr(node[1])) return undefined;
+    const name = node[1];
+    if (!this.scope.decls.defined.has(name) || this.scope.bindings.get(name) !== 'symbol' ||
+        this.scope.kinds.matrixDims.has(name)) return undefined;
+    const constraints = this.constraintsFor(node[2]);
+    if (!constraints) return undefined;
+    const previous = this.scope.kinds.assumptions.get(name);
+    if (constraints.kwargs.every((kw) => previous?.has(kw))) return undefined;
+    this.scope.assume(name, constraints.kwargs);
+    const ident = this.scope.ident(name);
+    const display = Object.hasOwn(CE_DISPLAY_NAMES, name) ? CE_DISPLAY_NAMES[name] : name;
+    const kwargs = [...this.scope.kinds.assumptions.get(name)!].join(', ');
+    const rebind = `${ident} = ${this.sp}Symbol(${JSON.stringify(display)}, ${kwargs})`;
+    // setdefault may have found a concrete value supplied by verbatim Python.
+    return this.scope.sharedRuntime
+      ? `if isinstance(${ident}, ${this.sp}Symbol): ${rebind}`
+      : rebind;
+  }
+
   /** `with ...assuming(...):` header for compound memberships like
    * `x \in (a,b]`, or null when the statement emits flat. */
   assumingWrap(node: MathJson): string | null {
@@ -514,7 +558,7 @@ export class Emitter {
    * Recursive: `A \cap B` on plain symbols isn't setish either (the op
    * would emit a Function stub that Contains still rejects). */
   isSetish(n: MathJson | undefined): boolean {
-    if (isStr(n)) return SETISH_SYMBOLS.has(n) || this.scope.kinds.setNames.has(n);
+    if (isStr(n)) return SETISH_SYMBOLS.has(n) || this.scope.hasKind('setNames', n);
     if (!isArr(n)) return false;
     const h = headOf(n);
     // \{1,2\} can arrive call-wrapped (['call', 'Set', ...]) when the
@@ -563,7 +607,7 @@ export class Emitter {
    * `for e in <these>` terminates. Intervals and the number sets are
    * NOT finite even though they're setish (infinite iteration). */
   isFiniteSet(n: MathJson | undefined): boolean {
-    if (isStr(n)) return this.scope.kinds.finiteNames.has(n);
+    if (isStr(n)) return this.scope.hasKind('finiteNames', n);
     if (!isArr(n)) return false;
     const off = headOf(n) === 'call' ? 2 : 1;
     const h = off === 2 ? n[1] : headOf(n);
@@ -611,8 +655,8 @@ export class Emitter {
       isHead(n, 'List') ||
       isHead(n, 'Matrix') ||
       (isStr(n) &&
-        (this.scope.kinds.listNames.has(n) ||
-          this.scope.kinds.matrixNames.has(n)))
+        (this.scope.hasKind('listNames', n) ||
+          this.scope.hasKind('matrixNames', n)))
     )
       return `${this.sp}FiniteSet(*${this.emit(n)})`;
     return `${this.sp}FiniteSet(${this.emit(n)})`;
@@ -655,12 +699,16 @@ export class Emitter {
 
   /** Emit a `call`-tier Function stub for a head we know but can't map —
    * same flag + output shape normalizeIR's unknown-head path produces. */
-  unknownCall(h: string, args: MathJson[]): [string, number] {
+  unknownCall(
+    h: string,
+    args: MathJson[],
+    argScope: (index: number, emit: () => string) => string = (_, emit) => emit(),
+  ): [string, number] {
     this.scope.flag('note', `unknown head "${h}" — emitted as ${h}(...)`);
     const fnArgs = args.filter((a) => a !== h);
     this.scope.noteCallArgs(h, fnArgs);
     return [
-      `${this.fn(h)}(${args.map((a) => this.callArg(a)).join(', ')})`,
+      `${this.fn(h)}(${args.map((a, i) => argScope(i, () => this.callArg(a))).join(', ')})`,
       PREC_ATOM,
     ];
   }
@@ -674,6 +722,7 @@ export class Emitter {
   callArg(a: MathJson): string {
     if (
       isStr(a) &&
+      !this.scope.isLocal(a) &&
       this.scope.emit.functions.has(a) &&
       !this.scope.kinds.depVars.has(a) &&
       // A python def is already a callable value — pass the function
@@ -775,16 +824,29 @@ export class Emitter {
       ...fixed,
       ...sets,
     );
+    if (!this.scope.hasPython && this.scope.py.fns.size === 0) {
+      let k = 0;
+      const params = callArgs.map((_, i) =>
+        isSet[i] ? `${this.sp}Symbol(${JSON.stringify(names[k++])})` : fixed[i],
+      );
+      const bound = params.filter((_, i) => isSet[i]);
+      const sig = bound.length === 1 ? bound[0] : `(${bound.join(', ')})`;
+      return `${this.sp}imageset(${this.sp}Lambda(${sig}, ${apply(params)}), ${sets.filter(Boolean).join(', ')})`;
+    }
     let k = 0;
+    const locals = names.map((_, i) => `_mc_image_${i}`);
+    const fixedParams = fixed.map((value, i) => value ? `_mc_fixed_${i}` : '');
     const params = callArgs.map((_, i) =>
-      isSet[i] ? `${this.sp}Symbol("${names[k++]}")` : fixed[i],
+      isSet[i] ? locals[k++] : fixedParams[i],
     );
     const setParams = params.filter((_, i) => isSet[i]);
     const sig =
       setParams.length === 1 ? setParams[0] : `(${setParams.join(', ')})`;
-    return `${this.sp}imageset(${this.sp}Lambda(${sig}, ${apply(params)}), ${sets
-      .filter((s) => s !== '')
-      .join(', ')})`;
+    const imageLambda = `(lambda ${[...locals, ...fixedParams.filter(Boolean)].join(', ')}: ${this.sp}Lambda(${sig}, ${apply(params)}))(${[
+      ...names.map((n) => `${this.sp}Dummy(${JSON.stringify(n)})`),
+      ...fixed.filter(Boolean),
+    ].join(', ')})`;
+    return `${this.sp}imageset(${imageLambda}, ${sets.filter(Boolean).join(', ')})`;
   }
 
   /** Emit `node`, wrapping in parens when its precedence is below minPrec. */
@@ -803,9 +865,51 @@ export class Emitter {
     return prec < minPrec ? `(${text})` : text;
   }
 
+  /** Value type of numeric syntax controlled by the math compiler. Python
+   * code, parameters and names resolved through globals can hold any type. */
+  isSympyScalar(node: MathJson | undefined): boolean {
+    if (isStr(node)) {
+      if (node === 'Pi' || (!this.scope.sharedRuntime &&
+          (node === 'ExponentialE' || node === 'ImaginaryUnit')))
+        return true;
+      return !this.scope.hasPython && this.scope.py.fns.size === 0 &&
+        this.scope.hasKind('scalarNames', node);
+    }
+    if (node === undefined) return false;
+    if (isNum(node)) return !/^[+-]?\d+$/.test(numText(node));
+    if (!isArr(node)) return false;
+    const h = headOf(node);
+    if (h === 'Rational' || h === 'Complex' || h === 'Sqrt') return true;
+    if (h !== 'Add' && h !== 'Multiply' && h !== 'Negate' &&
+        h !== 'Divide' && h !== 'Power') return false;
+    const operands = node.slice(1);
+    let sympyOperand = false;
+    for (const operand of operands) {
+      if (this.isSympyScalar(operand)) sympyOperand = true;
+      else if (!isIntExpr(operand)) return false;
+    }
+    return sympyOperand || h === 'Divide' || h === 'Power' && !isIntExpr(node);
+  }
+
+  private emitScalarForSubstitution(node: MathJson): string {
+    return this.isSympyScalar(node)
+      ? this.emit(node, PREC_ATOM)
+      : `${this.sp}sympify(${this.emit(node)})`;
+  }
+
   private inner(node: MathJson): [string, number] {
-    if (typeof node === 'number' || (typeof node === 'object' && node !== null && 'num' in node))
-      return [numText(node), PREC_ATOM];
+    if (isNum(node)) {
+      const token = numText(node);
+      if (/^[+-]?\d+$/.test(token))
+        return [token.replace(/^([+-]?)0+(?=\d)/, '$1'), token.startsWith('-') ? PREC_MUL : PREC_ATOM];
+      const scientificInteger = /^([+-]?\d+)e\+?(\d+)$/i.exec(token);
+      if (scientificInteger) {
+        const [, mantissa, exponent] = scientificInteger;
+        return [`${this.sp}Integer(${JSON.stringify(mantissa)}) * 10**${exponent.replace(/^0+(?=\d)/, '')}`, PREC_MUL];
+      }
+      const significand = token.split(/[eE]/, 1)[0].replace(/\D/g, '').replace(/^0+/, '');
+      return [`${this.sp}Float(${JSON.stringify(token)}, ${Math.max(15, significand.length)})`, PREC_ATOM];
+    }
     if (isStr(node)) {
       // \mathbb{P} — no `S.Primes` exists; the primes set is a
       // ConditionSet over the naturals. \mathbb{R}_+/\mathbb{R}^+ —
@@ -909,7 +1013,7 @@ export class Emitter {
         for (let i = 0; i < args.length; i++) {
           const a = args[i];
           if (isStr(a) && i + 1 < args.length) {
-            if (FUSE_UNARY[a] !== undefined) {
+            if (Object.hasOwn(FUSE_UNARY, a)) {
               parts.push([FUSE_UNARY[a], args[++i]]);
               continue;
             }
@@ -928,7 +1032,7 @@ export class Emitter {
         const mulArg = (a: MathJson): string =>
           isHead(a, 'List') ||
           isHead(a, 'Tuple') ||
-          (isStr(a) && this.scope.kinds.listNames.has(a))
+          (isStr(a) && this.scope.hasKind('listNames', a))
             ? `${this.sp}Matrix(${this.emit(a)})`
             : this.emit(a, PREC_MUL);
         return [parts.map(mulArg).join(' * '), PREC_MUL];
@@ -953,8 +1057,8 @@ export class Emitter {
             comps !== null ||
             len !== null ||
             (isStr(F) &&
-              (this.scope.kinds.listNames.has(F) ||
-                this.scope.kinds.matrixNames.has(F))) ||
+              (this.scope.hasKind('listNames', F) ||
+                this.scope.hasKind('matrixNames', F))) ||
             this.concreteMatrix(F);
           if (!concrete) {
             // Emit F so its symbols mint before the flag drops the
@@ -1145,8 +1249,8 @@ export class Emitter {
           const comps = this.vectorEntries(F);
           const concrete =
             (comps !== null && comps.length === 3) ||
-            (isStr(F) && this.scope.kinds.listNames.has(F)) ||
-            (isStr(F) && this.scope.kinds.matrixNames.has(F)) ||
+            (isStr(F) && this.scope.hasKind('listNames', F)) ||
+            (isStr(F) && this.scope.hasKind('matrixNames', F)) ||
             this.concreteMatrix(F);
           if (!concrete) {
             this.scope.flag(
@@ -1155,13 +1259,11 @@ export class Emitter {
             );
             return ['None', PREC_ATOM];
           }
-          const c = ['x', 'y', 'z'];
-          // Literal vectors emit each component directly — indexing a
-          // re-emitted `sp.Matrix([[…]])` per component repeated the
-          // whole literal in every term.
+          // Emit components in the surrounding worksheet scope.
           const f = comps === null ? `(${this.emit(F)})` : null;
-          const comp = (i: number) =>
-            comps === null ? `${f}[${i}]` : this.emit(comps[i]);
+          const terms = comps?.map((n) => this.emit(n));
+          const comp = (i: number) => terms === undefined ? `${f}[${i}]` : terms[i];
+          const c = ['x', 'y', 'z'].map((name) => this.calculusCoordinate(name, false));
           // [∂F₃/∂y−∂F₂/∂z, ∂F₁/∂z−∂F₃/∂x, ∂F₂/∂x−∂F₁/∂y]
           const row = (i: number, j: number, k: number, l: number) =>
             `${this.sp}diff(${comp(i)}, ${c[j]}) - ${this.sp}diff(${comp(k)}, ${c[l]})`;
@@ -1184,11 +1286,11 @@ export class Emitter {
           if (
             isHead(n, 'List') ||
             isHead(n, 'Tuple') ||
-            (isStr(n) && this.scope.kinds.listNames.has(n))
+            (isStr(n) && this.scope.hasKind('listNames', n))
           )
             return `${this.sp}Matrix(${this.emit(n)})`;
           // Bound to a Matrix literal — already concrete.
-          if (isStr(n) && this.scope.kinds.matrixNames.has(n))
+          if (isStr(n) && this.scope.hasKind('matrixNames', n))
             return this.emit(n);
           if (this.concreteMatrix(n)) return this.emit(n, PREC_ATOM);
           if (this.matrixValued(n, true))
@@ -1225,18 +1327,21 @@ export class Emitter {
         // unsupported-command it was.
         this.scope.flag('error', '\\nabla needs a \\cdot F or \\times F operand');
         return ['None', PREC_ATOM];
-      case 'Divide':
-        // int-valued expressions divide to a Python float — keep them
-        // exact as Rational (`10^6/3` -> Rational(10**6, 3)).
-        if (isIntExpr(args[0]) && isIntExpr(args[1]))
-          return [
-            `${this.sp}Rational(${this.emit(args[0])}, ${this.emit(args[1])})`,
-            PREC_ATOM,
-          ];
-        return [
-          `${this.emit(args[0], PREC_MUL)} / ${this.emit(args[1], PREC_MUL + 1)}`,
-          PREC_MUL,
-        ];
+      case 'Divide': {
+        const [left, right] = args;
+        const intLeft = isIntExpr(left);
+        const intRight = isIntExpr(right);
+        if (intLeft && intRight)
+          return [`${this.sp}Rational(${this.emit(left)}, ${this.emit(right)})`, PREC_ATOM];
+        const sympyOperand = this.isSympyScalar(left) || this.isSympyScalar(right);
+        const numerator = sympyOperand || intRight
+          ? this.emit(left, PREC_MUL)
+          : `${this.sp}sympify(${this.emit(left)})`;
+        const denominator = sympyOperand || intLeft
+          ? this.emit(right, PREC_MUL + 1)
+          : `${this.sp}sympify(${this.emit(right)})`;
+        return [`${numerator} / ${denominator}`, PREC_MUL];
+      }
       case 'Power': {
         // `A^c` — set complement suffix. `**` on a Set raises in SymPy;
         // `S^2` still works (ProductSet), so only the c-exponent folds.
@@ -1262,30 +1367,25 @@ export class Emitter {
               PREC_ATOM,
             ];
         }
-        // `3^{-1}` — Python `**` on int operands yields a float before
-        // sympy sees it (`Rational(3**-1, 2)` -> a binary fraction);
-        // `sp.Pow` keeps the exact reciprocal.
-        // `asInt` normalizes zero-padded text (`-007`) to a legal literal.
-        const negIntExp = (e: MathJson | undefined): string | null => {
-          const inner = isHead(e, 'Negate') ? e[1] : e;
-          const n = asInt(inner);
-          if (n === undefined) return null;
-          const neg = isHead(e, 'Negate') ? n > 0 : n < 0;
-          return neg ? `-${Math.abs(n)}` : null;
-        };
-        const negExp = negIntExp(args[1]);
-        if (negExp !== null)
-          return [
-            `${this.sp}Pow(${this.emit(args[0], PREC_ATOM)}, ${negExp})`,
-            PREC_ATOM,
-          ];
+        // Python integer power returns a float for negative exponents.
+        if (isHead(args[1], 'Negate') || (isNum(args[1]) && numText(args[1]).startsWith('-')))
+          return [`${this.sp}Pow(${this.emit(args[0])}, ${this.emit(args[1])})`, PREC_ATOM];
+        const base = args[0];
+        const exponent = args[1];
+        const symbolicExponent = isStr(exponent) && !this.scope.isLocal(exponent) &&
+          (!this.scope.decls.defined.has(exponent) || this.scope.bindings.get(exponent) === 'symbol') &&
+          !this.scope.hasPython;
+        const uncertainExponent = !symbolicExponent && !isIntExpr(exponent);
+        const convertBase = uncertainExponent && !this.isSympyScalar(base);
         return [
-          `${this.emit(args[0], PREC_POW + 1)}**${this.emit(args[1], PREC_POW)}`,
+          `${convertBase
+            ? `${this.sp}sympify(${this.emit(base)})`
+            : this.emit(base, PREC_POW + 1)}**${this.emit(exponent, PREC_POW)}`,
           PREC_POW,
         ];
       }
       case 'Rational':
-        return [`${this.sp}Rational(${numText(args[0])}, ${numText(args[1])})`, PREC_ATOM];
+        return [`${this.sp}Rational(${this.emit(args[0])}, ${this.emit(args[1])})`, PREC_ATOM];
       case 'Complex':
         return [
           `${numText(args[0])} + ${numText(args[1])}*${this.sp}I`,
@@ -1480,7 +1580,7 @@ export class Emitter {
         const body = args[0];
         const free = freeNames(body);
         const v = free.length === 1 ? free[0] : 'x';
-        const bodyText = this.emit(body);
+        const bodyText = this.emitScalarForSubstitution(body);
         // A bound can be an equation `x=a` — substitute the point, not
         // the Eq node itself (`subs(x, Eq(x,a))` is meaningless). The
         // equation also pins the variable explicitly, so the
@@ -1488,8 +1588,8 @@ export class Emitter {
         let inferNoted = false;
         const boundSub = (b: MathJson | undefined): string => {
           if (isHead(b, 'Equal') && b.length === 3) {
-            const varText = isStr(b[1]) ? this.sym(b[1]) : this.emit(b[1]);
-            return `(${bodyText}).subs(${varText}, ${this.emit(b[2])})`;
+            const varText = isStr(b[1]) ? this.calculusCoordinate(b[1]) : this.emit(b[1]);
+            return `${bodyText}.subs(${varText}, ${this.emit(b[2])})`;
           }
           if (free.length !== 1 && !inferNoted) {
             inferNoted = true;
@@ -1498,7 +1598,7 @@ export class Emitter {
               `can't infer the evaluation variable — evaluated w.r.t. ${v}`,
             );
           }
-          return `(${bodyText}).subs(${this.sym(v)}, ${this.emit(b)})`;
+          return `${bodyText}.subs(${this.calculusCoordinate(v)}, ${this.emit(b)})`;
         };
         const upper = !missingArg(args[2]) ? boundSub(args[2]) : '';
         const lower = !missingArg(args[1]) ? boundSub(args[1]) : '';
@@ -1617,7 +1717,7 @@ export class Emitter {
           const a = args[1];
           const concrete =
             isHead(a, 'Matrix') ||
-            (isStr(a) && this.scope.kinds.matrixNames.has(a));
+            (isStr(a) && this.scope.hasKind('matrixNames', a));
           if (!concrete)
             this.scope.flag(
               'error',
@@ -1650,18 +1750,18 @@ export class Emitter {
               ? this.emit(cond[2])
               : `${this.sp}FiniteSet(${this.emit(cond[2])})`;
             if (expr === v) return [dom, PREC_ATOM];
-            return [
+            return this.scope.withLambdaBound([v], () => [
               `${this.sp}imageset(${this.sp}Lambda(${this.sym(v)}, ${this.emit(expr)}), ${dom})`,
               PREC_ATOM,
-            ];
+            ]);
           }
           const dom = this.relationalDomain(cond);
           if (dom !== undefined) {
             if (expr === dom[1]) return [dom[0], PREC_ATOM];
-            return [
+            return this.scope.withLambdaBound([dom[1]], () => [
               `${this.sp}imageset(${this.sp}Lambda(${this.sym(dom[1])}, ${this.emit(expr)}), ${dom[0]})`,
               PREC_ATOM,
-            ];
+            ]);
           }
           return [
             `${this.fn(name)}(${this.emit(cond)}, ${this.emit(expr)})`,
@@ -1693,39 +1793,40 @@ export class Emitter {
             );
             return [`${this.sp}True`, PREC_ATOM];
           }
-          if (isStr(dom)) return [this.emit(pred), PREC_ATOM];
+          if (isStr(dom)) return this.scope.withLambdaBound([dom], () => [this.emit(pred), PREC_ATOM]);
           // `x∈S` domains: enumerable-finite sets iterate to the
           // evaluated Boolean; everything else is the imageset check.
           if (isArr(dom) && dom[0] === 'Element') {
             const [v, set] = [dom[1], dom[2]];
             if (isStr(v)) {
-              // `∀x∈ℝ` still records `x ∈ ℝ` at first reference —
-              // real=True (or MatrixSymbol dims) lands on the decl.
-              this.assumeFrom(v, set);
-              if (this.isFiniteSet(set)) {
-                // Iterate the elements so the answer evaluates at exec —
-                // `∀x∈A, p` → `And(*(p.subs(x, e) for e in A))`, `∃` → Or.
-                const p = this.emit(pred);
+              const finite = this.isFiniteSet(set);
+              const domain = finite ? this.emit(set) : this.setArg(set);
+              return this.scope.withLambdaBound([v], () => {
+                if (finite) {
+                  // Iterate the elements so the answer evaluates at exec —
+                  // `∀x∈A, p` → `And(*(p.subs(x, e) for e in A))`, `∃` → Or.
+                  const p = this.emit(pred);
+                  return [
+                    `${this.sp}${name === 'ForAll' ? 'And' : 'Or'}(*[(${p}).subs(${this.sym(v)}, _e) for _e in ${domain}])`,
+                    PREC_ATOM,
+                  ];
+                }
+                // `∀x∈S, p` is "False isn't in the predicate's image"
+                // ({True} on all-true, {} vacuous — both excluded by
+                // Contains), `∃x∈S, p` is "True is in the image".
+                // evaluate=False: the eager containment solve can raise
+                // TypeError on Boolean elements.
+                // `ImageSet` (constructor) not `imageset` — the function
+                // eagerly takes a limit over Interval domains and raises
+                // AttributeError on a Boolean lambda body.
+                const img = `${this.sp}ImageSet(${this.sp}Lambda(${this.sym(v)}, ${this.emit(pred)}), ${domain})`;
                 return [
-                  `${this.sp}${name === 'ForAll' ? 'And' : 'Or'}(*[(${p}).subs(${this.sym(v)}, _e) for _e in ${this.emit(set)}])`,
+                  name === 'ForAll'
+                    ? `${this.sp}Not(${this.sp}Contains(${this.sp}false, ${img}, evaluate=False))`
+                    : `${this.sp}Contains(${this.sp}true, ${img}, evaluate=False)`,
                   PREC_ATOM,
                 ];
-              }
-              // `∀x∈S, p` is "False isn't in the predicate's image"
-              // ({True} on all-true, {} vacuous — both excluded by
-              // Contains), `∃x∈S, p` is "True is in the image".
-              // evaluate=False: the eager containment solve can raise
-              // TypeError on Boolean elements.
-              // `ImageSet` (constructor) not `imageset` — the function
-              // eagerly takes a limit over Interval domains and raises
-              // AttributeError on a Boolean lambda body.
-              const img = `${this.sp}ImageSet(${this.sp}Lambda(${this.sym(v)}, ${this.emit(pred)}), ${this.setArg(set)})`;
-              return [
-                name === 'ForAll'
-                  ? `${this.sp}Not(${this.sp}Contains(${this.sp}false, ${img}, evaluate=False))`
-                  : `${this.sp}Contains(${this.sp}true, ${img}, evaluate=False)`,
-                PREC_ATOM,
-              ];
+              });
             }
           }
           const comb = name === 'ForAll' ? 'Implies' : 'And';

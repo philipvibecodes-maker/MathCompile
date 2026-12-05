@@ -2,7 +2,7 @@ import type { MathJson } from '../ir';
 import { freeNames } from './analysis';
 import type { Emission, ExpressionEmitter } from './expression-types';
 import { BOOLISH_HEADS } from './heads';
-import { asInt, headOf, isArr, isHead, isStr } from './nodes';
+import { asInt, headOf, isArr, isHead, isNum, isStr } from './nodes';
 import { PREC_ATOM, PREC_MUL } from './precedence';
 
 interface CollectionEmitter extends ExpressionEmitter {
@@ -13,7 +13,11 @@ interface CollectionEmitter extends ExpressionEmitter {
   isPosInt(node: MathJson | undefined): node is number;
   isSetish(node: MathJson | undefined): boolean;
   setArg(node: MathJson): string;
-  unknownCall(head: string, args: MathJson[]): Emission;
+  unknownCall(
+    head: string,
+    args: MathJson[],
+    argScope?: (index: number, emit: () => string) => string,
+  ): Emission;
 }
 
 // Parenthesized pairs normally denote intervals. Inside a set-builder's
@@ -67,7 +71,9 @@ function multiBuilder(elem: MathJson, pred: MathJson, e: CollectionEmitter): Emi
     // Pure memberships on the right are handled as image domains below.
     if (isHead(elem, 'Element') || !expanded.some((p) => isHead(p, 'Element'))) {
       const base = isHead(elem, 'Element') ? `, ${e.setArg(elem[2])}` : '';
-      return [`${e.sp}ConditionSet(${tuple(names)}, ${e.emit(pred)}${base})`, PREC_ATOM];
+      return e.scope.withLambdaBound(names, () => [
+        `${e.sp}ConditionSet(${tuple(names)}, ${e.emit(pred)}${base})`, PREC_ATOM,
+      ]);
     }
   }
   const memberships = expanded.filter((p) => isHead(p, 'Element')) as MathJson[][];
@@ -77,19 +83,27 @@ function multiBuilder(elem: MathJson, pred: MathJson, e: CollectionEmitter): Emi
   if ((vars.length < 2 && !builderItems(elem)) || new Set(vars).size !== vars.length) return undefined;
   const filters = expanded.filter((p) => !isHead(p, 'Element'));
   // Each membership supplies one domain; tuple membership supplies a product.
-  memberships.forEach((p, i) => {
-    if (bindings[i]!.length === 1) e.assumeFrom(p[1], p[2]);
+  const outer = e.scope.outsideOperator();
+  return e.scope.withLambdaBound(vars, () => {
+    const bound = bindings.map((b) => b!.length === 1 ? e.sym(b![0]) : tuple(b!));
+    const domains = outer(() => memberships.map((p) => e.setArg(p[2])));
+    if (!filters.length)
+      return [`${e.sp}ImageSet(${e.sp}Lambda((${bound.join(', ')}${bound.length === 1 ? ',' : ''}), ${value()}), ${domains.join(', ')})`, PREC_ATOM];
+    // Filter a product domain before mapping, retaining coupled predicates.
+    if (memberships.length > 1 && bindings.some((b) => b!.length !== 1)) return undefined;
+    const condition = filters.length === 1 ? filters[0] : ['And', ...filters] as MathJson;
+    const base = memberships.length === 1 ? domains[0] : `${e.sp}ProductSet(${domains.join(', ')})`;
+    const domain = `${e.sp}ConditionSet(${tuple(vars)}, ${e.emit(condition)}, ${base})`;
+    return [`${e.sp}ImageSet(${e.sp}Lambda((${tuple(vars)},), ${value()}), ${domain})`, PREC_ATOM];
   });
-  const domains = memberships.map((p) => e.setArg(p[2]));
-  const bound = bindings.map((b) => b!.length === 1 ? e.sym(b![0]) : tuple(b!));
-  if (!filters.length)
-    return [`${e.sp}ImageSet(${e.sp}Lambda((${bound.join(', ')}${bound.length === 1 ? ',' : ''}), ${value()}), ${domains.join(', ')})`, PREC_ATOM];
-  // Filter a product domain before mapping, retaining coupled predicates.
-  if (memberships.length > 1 && bindings.some((b) => b!.length !== 1)) return undefined;
-  const condition = filters.length === 1 ? filters[0] : ['And', ...filters] as MathJson;
-  const base = memberships.length === 1 ? domains[0] : `${e.sp}ProductSet(${domains.join(', ')})`;
-  const domain = `${e.sp}ConditionSet(${tuple(vars)}, ${e.emit(condition)}, ${base})`;
-  return [`${e.sp}ImageSet(${e.sp}Lambda((${tuple(vars)},), ${value()}), ${domain})`, PREC_ATOM];
+}
+
+const POINTWISE_ARITHMETIC = new Set(['Add', 'Multiply', 'Divide', 'Negate', 'Power', 'Rational']);
+
+function isPointwiseArithmetic(node: MathJson): boolean {
+  if (isStr(node) || isNum(node)) return true;
+  return isArr(node) && POINTWISE_ARITHMETIC.has(headOf(node) ?? '') &&
+    node.slice(1).every(isPointwiseArithmetic);
 }
 
 type CollectionHead = 'Condition' | 'Complement' | 'Difference' | 'SymmetricDifference' | 'Degrees' | 'Minimum' | 'Maximum' | 'Supremum' | 'Infimum' | 'IntegerRange' | 'Interval' | 'Open' | 'Element' | 'NotElement' | 'Set' | 'Union' | 'Intersection' | 'SetMinus' | 'Subset' | 'SubsetEqual' | 'Superset' | 'SupersetEqual' | 'NotSubset' | 'NotSubsetNotEqual' | 'NotSuperset' | 'NotSupersetNotEqual' | 'And' | 'Or' | 'Not' | 'Which' | 'Piecewise';
@@ -109,10 +123,10 @@ export function emitCollection(
           );
           return ['None', PREC_ATOM];
         }
-        return [
+        return emitter.scope.withLambdaBound(free, () => [
           `${emitter.sp}ConditionSet(${free.length === 1 ? emitter.emit(free[0]) : `(${free.map((n) => emitter.sym(n)).join(', ')})`}, ${emitter.emit(args[0])})`,
           PREC_ATOM,
-        ];
+        ]);
       }
       case 'Complement':
       case 'Difference':
@@ -141,37 +155,51 @@ export function emitCollection(
         const fn = h === 'Minimum' ? 'minimum' : 'maximum';
         const mx = h === 'Minimum' ? 'Min' : 'Max';
         const [body, v, dom] = args;
-        // The index var is bound inside the body — a bound `i` stays a
-        // Symbol instead of resolving to sp.I (same as Sum/Integrate).
-        return emitter.scope.withLambdaBound(isStr(v) ? [v] : [], () => {
-          // SymPy's minimum/maximum can't bound an undefined function's
-          // range — call/Apply bodies raise NotImplementedError at eval.
-          if (isHead(body, 'call') || isHead(body, 'Apply'))
-            return emitter.unknownCall(h, args);
+        const vars = isStr(v) ? [v] : [];
+        const outer = emitter.scope.outsideOperator();
+        const stub = () => emitter.unknownCall(h, args, (i, emit) => i === 2 ? outer(emit) : emit());
+        // SymPy's minimum/maximum can't bound an undefined function's range.
+        if (isHead(body, 'call') || isHead(body, 'Apply'))
+          return emitter.scope.withIndexSymbols(vars, stub);
+        if (isHead(dom, 'IntegerRange')) {
+          if (!isStr(v)) {
+            emitter.scope.flag('error', `${fn} needs an index name`);
+            return ['None', PREC_ATOM];
+          }
+          const lo = asInt(dom[1]);
+          const hi = asInt(dom[2]);
+          if (lo !== undefined && hi !== undefined && Number.isSafeInteger(hi + 1)) {
+            const range = `${emitter.sp}Range(${lo}, ${hi + 1})`;
+            // Preserve the empty-range identity without evaluating the body.
+            if (lo > hi || isPointwiseArithmetic(body))
+              return emitter.scope.withIndices(vars, () => {
+                if (lo > hi) return [`${emitter.sp}${mx}()`, PREC_ATOM];
+                if (isNum(body)) return [emitter.emit(body, PREC_ATOM), PREC_ATOM];
+                return [
+                  `${emitter.sp}${mx}(*[${emitter.emit(body)} for ${emitter.emit(v)} in ${range}])`,
+                  PREC_ATOM,
+                ];
+              });
+            // Differentiate and perform other symbolic operations before
+            // substituting the concrete index values.
+            return emitter.scope.withIndexSymbols(vars, () => [
+              `${emitter.sp}${mx}(*map(${emitter.sp}Lambda(${emitter.emit(v)}, ${emitter.emit(body)}), ${range}))`,
+              PREC_ATOM,
+            ]);
+          }
+          emitter.scope.flag(
+            'note',
+            `${fn} over a symbolic i=lo..hi range — sympy can't iterate a symbolic sp.Range; emitted as a ${h} stub`,
+          );
+          return emitter.scope.withIndexSymbols(vars, stub);
+        }
+        return emitter.scope.withIndexSymbols(vars, () => {
           if (dom === undefined)
             return [
               `${emitter.sp}${fn}(${emitter.emit(body)}, ${emitter.emit(v)})`,
               PREC_ATOM,
             ];
-          // \min_{i=lo}^{hi}: i is an integer index (like \sum bounds),
-          // not a real interval. Concrete integer bounds emit Min/Max
-          // over the explicit substitutions; sympy can't iterate a
-          // symbolic sp.Range, so those degrade to a flagged stub.
-          if (isHead(dom, 'IntegerRange')) {
-            const lo = asInt(dom[1]);
-            const hi = asInt(dom[2]);
-            if (lo !== undefined && hi !== undefined)
-              return [
-                `${emitter.sp}${mx}(*[${emitter.emit(body, PREC_ATOM)}.subs(${emitter.emit(v)}, _i) for _i in range(${lo}, ${hi + 1})])`,
-                PREC_ATOM,
-              ];
-            emitter.scope.flag(
-              'note',
-              `${fn} over a symbolic i=lo..hi range — sympy can't iterate a symbolic sp.Range; emitted as a ${h} stub`,
-            );
-            return emitter.unknownCall(h, args);
-          }
-          if (!emitter.isSetish(dom)) {
+          if (!outer(() => emitter.isSetish(dom))) {
             emitter.scope.flag(
               'note',
               `${fn} domain isn't a set — emitted without it`,
@@ -182,7 +210,7 @@ export function emitCollection(
             ];
           }
           return [
-            `${emitter.sp}${fn}(${emitter.emit(body)}, ${emitter.emit(v)}, ${emitter.emit(dom)})`,
+            `${emitter.sp}${fn}(${emitter.emit(body)}, ${emitter.emit(v)}, ${outer(() => emitter.emit(dom))})`,
             PREC_ATOM,
           ];
         });
@@ -196,7 +224,7 @@ export function emitCollection(
         // i=lo..hi index bounds — sp.Range's upper bound is exclusive.
         const hi = asInt(args[1]);
         return [
-          `${emitter.sp}Range(${emitter.emit(args[0])}, ${hi !== undefined ? String(hi + 1) : `${emitter.emit(args[1])} + 1`})`,
+          `${emitter.sp}Range(${emitter.emit(args[0])}, ${hi !== undefined && Number.isSafeInteger(hi + 1) ? String(hi + 1) : `${emitter.emit(args[1])} + 1`})`,
           PREC_ATOM,
         ];
       }
@@ -281,29 +309,29 @@ export function emitCollection(
           if (isHead(elem, 'Element') && isStr(elem[1])) {
             // \{x \in D \mid p\} — base set is D. A non-set base can't
             // be a ConditionSet domain — keep a readable Function stub.
-            emitter.assumeFrom(elem[1], elem[2]);
-            return [
-              emitter.isSetish(elem[2])
-                ? `${emitter.sp}ConditionSet(${emitter.sym(elem[1])}, ${emitter.emit(condPred)}, ${emitter.emit(elem[2])})`
-                : `${emitter.sp}Function("ConditionSet")(${emitter.sym(elem[1])}, ${emitter.emit(condPred)}, ${emitter.emit(elem[2])})`,
+            const v = elem[1];
+            const ctor = emitter.isSetish(elem[2]) ? 'ConditionSet' : 'Function("ConditionSet")';
+            const outer = emitter.scope.outsideOperator();
+            return emitter.scope.withLambdaBound([v], () => [
+              `${emitter.sp}${ctor}(${emitter.sym(v)}, ${emitter.emit(condPred)}, ${outer(() => emitter.emit(elem[2]))})`,
               PREC_ATOM,
-            ];
+            ]);
           }
           if (isHead(condPred, 'Element') && isStr(condPred[1])) {
             // \{f(x) \mid x \in D\} — an image over the base set.
-            emitter.assumeFrom(condPred[1], condPred[2]);
-            return [
-              emitter.isSetish(condPred[2])
-                ? `${emitter.sp}ImageSet(${emitter.sp}Lambda(${emitter.sym(condPred[1])}, ${emitter.emit(elem)}), ${emitter.emit(condPred[2])})`
-                : `${emitter.sp}Function("ImageSet")(${emitter.sp}Lambda(${emitter.sym(condPred[1])}, ${emitter.emit(elem)}), ${emitter.emit(condPred[2])})`,
+            const v = condPred[1];
+            const ctor = emitter.isSetish(condPred[2]) ? 'ImageSet' : 'Function("ImageSet")';
+            const outer = emitter.scope.outsideOperator();
+            return emitter.scope.withLambdaBound([v], () => [
+              `${emitter.sp}${ctor}(${emitter.sp}Lambda(${emitter.sym(v)}, ${emitter.emit(elem)}), ${outer(() => emitter.emit(condPred[2]))})`,
               PREC_ATOM,
-            ];
+            ]);
           }
           if (isStr(elem))
-            return [
+            return emitter.scope.withLambdaBound([elem], () => [
               `${emitter.sp}ConditionSet(${emitter.sym(elem)}, ${emitter.emit(condPred)})`,
               PREC_ATOM,
-            ];
+            ]);
         }
         return [
           `${emitter.sp}FiniteSet(${args.map((a) => emitter.emitMember(a)).join(', ')})`,
@@ -371,36 +399,26 @@ export function emitCollection(
         return [`${emitter.sp}Or(${args.map((a) => emitter.emit(a)).join(', ')})`, PREC_ATOM];
       case 'Not':
         return [`${emitter.sp}Not(${emitter.emit(args[0])})`, PREC_ATOM];
-      case 'Which': {
-        // CE: (cond, expr) pairs, odd tail is the else value. An
-        // `\mathrm{otherwise}`/`\mathrm{else}` condition arrives as a
-        // bare symbol — it means the default branch (True), not a
-        // symbolic condition that can never fire.
-        const cond = (a: MathJson): string =>
-          a === 'otherwise' || a === 'else' || a === 'True'
-            ? 'True'
-            : emitter.emit(a);
-        const pieces: string[] = [];
-        for (let i = 0; i + 1 < args.length; i += 2)
-          pieces.push(`(${emitter.emit(args[i + 1])}, ${cond(args[i])})`);
-        if (args.length % 2 === 1)
-          pieces.push(`(${emitter.emit(args[args.length - 1])}, True)`);
-        return [`${emitter.sp}Piecewise(${pieces.join(', ')})`, PREC_ATOM];
-      }
+      case 'Which':
       case 'Piecewise': {
-        // CE also emits ["Piecewise", ["List", expr, cond], ...]
-        const cond = (a: MathJson): string =>
-          a === 'otherwise' || a === 'else' || a === 'True'
-            ? 'True'
-            : emitter.emit(a);
-        const pieces = args
-          .map((a) =>
-            isHead(a, 'List') && a.length === 3
-              ? `(${emitter.emit(a[1])}, ${cond(a[2])})`
-              : `(${emitter.emit(a)}, True)`,
-          )
-          .join(', ');
-        return [`${emitter.sp}Piecewise(${pieces})`, PREC_ATOM];
+        const pieces: string[] = [];
+        const branch = (value: MathJson, condition: MathJson = 'True') => {
+          const cond = condition === 'otherwise' || condition === 'else'
+            ? 'True' : emitter.emit(condition);
+          pieces.push(`(lambda: ${cond}, lambda: ${emitter.emit(value)})`);
+        };
+        if (h === 'Which') {
+          // CE uses (condition, expression) pairs with an optional else value.
+          for (let i = 0; i + 1 < args.length; i += 2) branch(args[i + 1], args[i]);
+          if (args.length % 2 === 1) branch(args[args.length - 1]);
+        } else {
+          for (const piece of args) {
+            if (isHead(piece, 'List') && piece.length === 3) branch(piece[1], piece[2]);
+            else branch(piece);
+          }
+        }
+        emitter.scope.needsPiecewise = true;
+        return [`_mc_piecewise([${pieces.join(', ')}])`, PREC_ATOM];
       }
   }
 }

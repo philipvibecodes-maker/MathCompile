@@ -93,7 +93,7 @@ export const asInt = (v: MathJson | undefined): number | undefined => {
       : isNum(v)
         ? Number(numText(v as MathJson))
         : NaN;
-  return Number.isInteger(n) ? n : undefined;
+  return Number.isSafeInteger(n) ? n : undefined;
 };
 
 // `RealNumbers_{0}`-style names: a `_0`/`_{0}` subscript marks the ±0

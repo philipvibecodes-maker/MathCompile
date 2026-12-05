@@ -266,6 +266,7 @@ export function evaluate(
           }),
           defs: c.defs,
           statements: c.statements,
+          mathOnly: c.statements.every((stmt) => !stmt.silent),
         })),
       },
     });
@@ -795,12 +796,16 @@ function interimPlotRow(
   // A `\text{for}` domain's readable ends override each variable's
   // signature default — mirrored by the worker's _mc_rng.
   const domRanges = new Map<string, [number?, number?]>();
-  if (domain !== undefined)
-    for (const { v, lo, hi } of plotDomainBounds(domain))
+  if (domain !== undefined) {
+    for (const { v, lo, hi } of plotDomainBounds(domain, (name) => vars.includes(name))) {
+      if ([lo, hi].some((end) => end !== undefined && freeNames(end).some((name) => priorDeclared.has(name))))
+        return null;
       domRanges.set(v, [
         lo === undefined ? undefined : domainEnd(lo, ce),
         hi === undefined ? undefined : domainEnd(hi, ce),
       ]);
+    }
+  }
   const rng = (v: string, dflt: [number, number]): [number, number] => {
     const r = domRanges.get(v);
     if (!r) return dflt;

@@ -1,7 +1,7 @@
 import type { Issue, MathJson } from '../ir';
 import type { StatementOut } from './types';
 import { isArr, isStr, isHead, headOf } from './nodes';
-import { freeNames } from './analysis';
+import { isVariableName, freeNames } from './analysis';
 
 // Plot generation needs recursive expression emission and a small view of
 // name/signature state. It does not own scope or statement compilation.
@@ -53,7 +53,11 @@ export interface PlotBound {
   hi?: MathJson;
 }
 
-export function plotDomainBounds(cond: MathJson | undefined): PlotBound[] {
+export function plotDomainBounds(
+  cond: MathJson | undefined,
+  canVary: (name: string) => boolean = () => true,
+): PlotBound[] {
+  const variable = (node: MathJson): node is string => isVariableName(node) && canVary(node);
   const out: PlotBound[] = [];
   // `0 ≤ x ≤ 5` normalizes to And(0 ≤ x, x ≤ 5) — one variable's ends
   // arrive as separate items; merge them into a single entry.
@@ -94,7 +98,7 @@ export function plotDomainBounds(cond: MathJson | undefined): PlotBound[] {
     }
     if (h === 'Element') {
       const [lhs, rhs] = [n[1], n[2]];
-      if (isStr(lhs)) {
+      if (variable(lhs)) {
         const iv = intervalOf(rhs);
         if (iv) push({ v: lhs, ...iv });
         return;
@@ -128,7 +132,7 @@ export function plotDomainBounds(cond: MathJson | undefined): PlotBound[] {
         if (names.length === ivs.length)
           names.forEach((v, i) => {
             const iv = intervalOf(ivs[i]);
-            if (iv && isStr(v)) push({ v, ...iv });
+            if (iv && variable(v)) push({ v, ...iv });
           });
       }
       return;
@@ -140,7 +144,7 @@ export function plotDomainBounds(cond: MathJson | undefined): PlotBound[] {
       h === 'GreaterEqual'
     ) {
       const less = h === 'Less' || h === 'LessEqual';
-      if (n.length === 4 && isStr(n[2])) {
+      if (n.length === 4 && variable(n[2])) {
         // `a < x < b` arrives flat; Greater flips the ends.
         push(
           less
@@ -151,9 +155,9 @@ export function plotDomainBounds(cond: MathJson | undefined): PlotBound[] {
       }
       if (n.length === 3) {
         const [a, b] = [n[1], n[2]];
-        if (isStr(a) && !isStr(b))
+        if (variable(a) && !variable(b))
           push(less ? { v: a, hi: b } : { v: a, lo: b });
-        else if (isStr(b) && !isStr(a))
+        else if (variable(b) && !variable(a))
           push(less ? { v: b, lo: a } : { v: b, hi: a });
       }
     }

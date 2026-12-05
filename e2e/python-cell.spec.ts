@@ -315,3 +315,22 @@ test('a matrix-literal argument calls the def — not implicit multiply', async 
     'addonetomatrix(Matrix([[1, 2], [2, 3]]))',
   );
 });
+
+test('editing or deleting a mutation replays the Python prefix', async () => {
+  await addPythonCell(page);
+  await pyInput(page).nth(0).fill('items = []\nalias = items');
+  await page.locator('.add-python').click();
+  await pyInput(page).nth(1).fill('alias.append(1)');
+  await page.locator('.add-python').click();
+  await pyInput(page).nth(2).fill('print(items)');
+  await setTarget(page, 'calculator');
+
+  const stdout = page.locator('.calc-stdout');
+  await expect(stdout).toHaveJSProperty('textContent', '[1]\n');
+  await pyInput(page).nth(1).fill('alias.append(2)');
+  await expect(stdout).toHaveJSProperty('textContent', '[2]\n');
+  await pyInput(page).nth(1).fill('');
+  await pyInput(page).nth(1).press('Backspace');
+  await expect(pyInput(page)).toHaveCount(2);
+  await expect(stdout).toHaveJSProperty('textContent', '[]\n');
+});

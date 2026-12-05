@@ -39,6 +39,8 @@ interface EvalCellMsg {
   /** Symbol/Function decl lines exec'd before this cell's statements. */
   defs: string[];
   statements: CalcStatementMsg[];
+  /** True only for compiler-generated math with no verbatim Python. */
+  mathOnly?: boolean;
 }
 
 interface EvalRequest {
@@ -1205,13 +1207,13 @@ def _mc_plot_payload(v):
     }
 
 
-# The worksheet namespace plus one snapshot per cell boundary: _snaps[i]
-# is the namespace + result rows captured after cell i last ran. A cell
-# sees every name bound by the cells above it (a def g in cell 2 is
-# visible below), and a request that only changed cell k rewinds to
-# _snaps[k-1] and re-runs just the tail — earlier cells aren't re-evaled.
+# Math-only boundaries can share objects because generated math does not
+# mutate existing bindings in place. Once arbitrary Python has run, keep
+# only its live namespace and rows: a rewind must replay that history.
 _ns = {'sp': sp}
 _snaps = []
+_prelude = None
+_replay_on_rewind = False
 
 def _mc_run_cell(cell, ns):
     # The cell's decl lines exec first (a no-op when the names were bound
@@ -1255,42 +1257,49 @@ def _mc_run_cell(cell, ns):
     return out
 
 def mc_run(prog_json):
+    global _ns, _prelude, _replay_on_rewind
     prog = json.loads(prog_json)
     cells = prog['cells']
-    # First cell whose program changed since its last run — its snapshot
-    # is stale, so state rewinds to the boundary just before it.
     div = 0
-    while (
-        div < len(_snaps)
-        and div < len(cells)
-        and _snaps[div]['key'] == cells[div]['key']
-    ):
-        div += 1
-    if div < len(_snaps):
-        del _snaps[div:]
-    _ns.clear()
-    if _snaps:
-        _ns.update(_snaps[-1]['ns'])
-    else:
-        _ns['sp'] = sp
-        # The prelude defines clean_and_simplify, the pipeline helper
-        # the statements call — exec brings it into the namespace.
+    if prog['prelude'] == _prelude:
+        while (
+            div < len(_snaps)
+            and div < len(cells)
+            and _snaps[div]['key'] == cells[div]['key']
+        ):
+            div += 1
+    if div < len(_snaps) and _replay_on_rewind:
+        div = 0
+    if div == 0:
+        _snaps.clear()
+        _ns = {'sp': sp}
+        _prelude = None
+        _replay_on_rewind = False
         try:
             exec('\\n'.join(prog['prelude']), _ns)
         except Exception as e:
             return json.dumps([{'ok': False, 'error': str(e)}])
+        _prelude = prog['prelude']
+    elif div < len(_snaps):
+        # Preserve the globals dictionary used by compiled functions.
+        saved = _snaps[div - 1]['ns']
+        _ns.clear()
+        _ns.update(saved)
+        del _snaps[div:]
     for cell in cells[div:]:
+        _replay_on_rewind |= not cell.get('mathOnly', False)
         try:
             rows = _mc_run_cell(cell, _ns)
         except Exception as e:
-            # A decl line failing is a pipeline bug — surface it like a
-            # prelude failure (one error row, no snapshot taken).
+            # A partial declaration must never serve as a cached boundary.
+            _prelude = None
             return json.dumps([{'ok': False, 'error': str(e)}])
-        _snaps.append({'key': cell['key'], 'ns': dict(_ns), 'rows': rows})
-    last = len(cells) - 1
-    if last < 0 or last >= len(_snaps):
-        return json.dumps([])
-    return json.dumps(_snaps[last]['rows'])
+        _snaps.append({
+            'key': cell['key'],
+            'ns': None if _replay_on_rewind else dict(_ns),
+            'rows': rows,
+        })
+    return json.dumps(_snaps[-1]['rows'] if _snaps else [])
 `;
 
 let boot: Promise<PyodideLike> | undefined;

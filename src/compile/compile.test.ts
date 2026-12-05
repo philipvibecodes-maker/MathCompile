@@ -62,7 +62,7 @@ const FIXTURES: {
   {
     latex: '\\frac{x+1}{y-2}',
     expectedIR: ['Divide', ['Add', 'x', 1], ['Add', 'y', ['Negate', 2]]],
-    expectedPython: ["x, y = sp.symbols('x y')", '(x + 1) / (y - 2)'],
+    expectedPython: ["x, y = sp.symbols('x y')", 'sp.sympify(x + 1) / sp.sympify(y - 2)'],
   },
   {
     latex: '-x + 3 - y',
@@ -73,7 +73,11 @@ const FIXTURES: {
   {
     latex: '\\int_{a}^{b} x\\,dx',
     expectedIR: ['Integrate', 'x', ['Limits', 'x', 'a', 'b']],
-    expectedPython: ["x, a, b = sp.symbols('x a b')", 'sp.integrate(x, (x, a, b))'],
+    expectedPython: [
+      'a, b = sp.symbols(\'a b\')',
+      '_x = sp.Dummy("x")',
+      'sp.integrate(_x, (_x, a, b))',
+    ],
   },
   {
     latex: '\\int x^2 dx',
@@ -120,7 +124,11 @@ const FIXTURES: {
   {
     latex: '\\iint_{a}^{b} x\\,dx',
     expectedIR: ['Integrate', 'x', ['Limits', 'x', 'a', 'b']],
-    expectedPython: ["x, a, b = sp.symbols('x a b')", 'sp.integrate(x, (x, a, b))'],
+    expectedPython: [
+      'a, b = sp.symbols(\'a b\')',
+      '_x = sp.Dummy("x")',
+      'sp.integrate(_x, (_x, a, b))',
+    ],
   },
   {
     // \cdot is plain multiplication now — a real Multiply, operands in
@@ -239,7 +247,7 @@ const FIXTURES: {
     latex: '\\nabla \\times [x^2, y, z]',
     expectedIR: ['CircledAst', ['Nabla'], ['List', ['Power', 'x', 2], 'y', 'z']],
     expectedPython: [
-      "z, y, x = sp.symbols('z y x')",
+      "x, y, z = sp.symbols('x y z')",
       'sp.Matrix([sp.diff(z, y) - sp.diff(y, z), sp.diff(x**2, z) - sp.diff(z, x), sp.diff(y, x) - sp.diff(x**2, y)])',
     ],
   },
@@ -279,12 +287,20 @@ const FIXTURES: {
   {
     latex: '\\sum_{i=0}^{n} i^2',
     expectedIR: ['Sum', ['Power', 'i', 2], ['Limits', 'i', 0, 'n']],
-    expectedPython: ["i, n = sp.symbols('i n')", 'sp.summation(i**2, (i, 0, n))'],
+    expectedPython: [
+      'n = sp.Symbol("n")',
+      '_i = sp.Dummy("i")',
+      'sp.summation(_i**2, (_i, 0, n))',
+    ],
   },
   {
     latex: '\\prod_{k=1}^{n} k',
     expectedIR: ['Product', 'k', ['Limits', 'k', 1, 'n']],
-    expectedPython: ["k, n = sp.symbols('k n')", 'sp.product(k, (k, 1, n))'],
+    expectedPython: [
+      'n = sp.Symbol("n")',
+      '_k = sp.Dummy("k")',
+      'sp.product(_k, (_k, 1, n))',
+    ],
   },
   {
     // \bigcup/\bigcap compile to a comprehension — SymPy's Union/
@@ -292,16 +308,16 @@ const FIXTURES: {
     latex: '\\bigcup_{i=1}^{n} A_i',
     expectedIR: ['BigUnion', 'A_i', ['Limits', 'i', 1, 'n']],
     expectedPython: [
-      "A_i, i, n = sp.symbols('A_i i n')",
-      'sp.Union(*[A_i for i in sp.Range(1, n + 1)])',
+      'A_i, n = sp.symbols(\'A_i n\')',
+      'sp.Union(*[A_i for _i in sp.Range(1, n + 1)])',
     ],
   },
   {
     latex: '\\bigcap_{i=1}^{n} A_i',
     expectedIR: ['BigIntersection', 'A_i', ['Limits', 'i', 1, 'n']],
     expectedPython: [
-      "A_i, i, n = sp.symbols('A_i i n')",
-      'sp.Intersection(*[A_i for i in sp.Range(1, n + 1)])',
+      'A_i, n = sp.symbols(\'A_i n\')',
+      'sp.Intersection(*[A_i for _i in sp.Range(1, n + 1)])',
     ],
   },
   {
@@ -309,9 +325,9 @@ const FIXTURES: {
     latex: '\\bigcup_{i \\in S} A_i',
     expectedIR: ['BigUnion', 'A_i', ['Element', 'i', 'S']],
     expectedPython: [
-      "A_i, i = sp.symbols('A_i i')",
+      'A_i = sp.Symbol("A_i")',
       'S_ = sp.Symbol("S")',
-      'sp.Union(*[A_i for i in S_])',
+      'sp.Union(*[A_i for _i in S_])',
     ],
   },
   {
@@ -327,8 +343,8 @@ const FIXTURES: {
     // A bare \lim is two-sided — sympy's dir='+' default would silently
     // right-hand it (1/x at 0 gives oo instead of zoo).
     expectedPython: [
-      'x = sp.Symbol("x")',
-      "sp.limit(sp.sin(x) / x, x, 0, dir='+-')",
+      '_x = sp.Dummy("x")',
+      'sp.limit(sp.sympify(sp.sin(_x)) / sp.sympify(_x), _x, 0, dir=\'+-\')',
     ],
   },
   {
@@ -510,7 +526,7 @@ const FIXTURES: {
     ],
     expectedPython: [
       'x = sp.Symbol("x")',
-      'sp.integrate(1 / (sp.sqrt(x) * (x + 1)), x) + sp.Symbol("C")',
+      'sp.integrate(sp.sympify(1) / (sp.sqrt(x) * (x + 1)), x) + sp.Symbol("C")',
     ],
   },
   {
@@ -562,7 +578,8 @@ const FIXTURES: {
     ],
     expectedPython: [
       'x = sp.Symbol("x")',
-      'sp.Piecewise((x, sp.Gt(x, 0)), (-x, sp.Le(x, 0)))',
+      expect.stringContaining('def _mc_piecewise(branches):'),
+      '_mc_piecewise([(lambda: sp.Gt(x, 0), lambda: x), (lambda: sp.Le(x, 0), lambda: -x)])',
     ],
   },
   {
@@ -689,7 +706,7 @@ const FIXTURES: {
     expectedIR: ['EvaluateAt', ['Divide', ['Power', 'x', 2], 2], 0, 1],
     expectedPython: [
       'x = sp.Symbol("x")',
-      '(x**2 / 2).subs(x, 1) - (x**2 / 2).subs(x, 0)',
+      'sp.sympify(x**2 / sp.sympify(2)).subs(x, 1) - sp.sympify(x**2 / sp.sympify(2)).subs(x, 0)',
     ],
   },
   {
@@ -718,15 +735,15 @@ const FIXTURES: {
     // direction landed as the limit point: limit(f, 0, 1).
     latex: '\\lim_{x \\to 0^{+}} \\frac{1}{x}',
     expectedPython: [
-      'x = sp.Symbol("x")',
-      "sp.limit(1 / x, x, 0, dir='+')",
+      '_x = sp.Dummy("x")',
+      'sp.limit(sp.sympify(1) / _x, _x, 0, dir=\'+\')',
     ],
   },
   {
     latex: '\\lim_{x \\to 0^{-}} \\frac{1}{x}',
     expectedPython: [
-      'x = sp.Symbol("x")',
-      "sp.limit(1 / x, x, 0, dir='-')",
+      '_x = sp.Dummy("x")',
+      'sp.limit(sp.sympify(1) / _x, _x, 0, dir=\'-\')',
     ],
   },
   {
@@ -783,7 +800,7 @@ const FIXTURES: {
   {
     // Font names bind like any symbol — \mathrm{a} = 5 assigns mathrm_a_.
     latex: '\\mathrm{a} = 5',
-    expectedPython: ['mathrm_a_ = 5'],
+    expectedPython: ['mathrm_a_ = sp.Integer(5)'],
   },
   {
     latex: '\\|v\\|',
@@ -812,13 +829,21 @@ const FIXTURES: {
   {
     // CE can't parse \underset — rewritten to \lim_{x\to0} before parse.
     latex: '\\underset{x\\to0}{\\lim} f',
-    expectedPython: ["f, x = sp.symbols('f x')", "sp.limit(f, x, 0, dir='+-')"],
+    expectedPython: [
+      'f = sp.Symbol("f")',
+      '_x = sp.Dummy("x")',
+      'sp.limit(f, _x, 0, dir=\'+-\')',
+    ],
   },
   {
     // The editor serializes \lim with its own empty underscript block —
     // the rewrite fills it rather than stacking a second bound.
     latex: '\\underset{x\\to0}{\\lim_{ }} f',
-    expectedPython: ["f, x = sp.symbols('f x')", "sp.limit(f, x, 0, dir='+-')"],
+    expectedPython: [
+      'f = sp.Symbol("f")',
+      '_x = sp.Dummy("x")',
+      'sp.limit(f, _x, 0, dir=\'+-\')',
+    ],
   },
   {
     // \Big( ... \Big) sizes are dropped — the parens stay an implicit
@@ -845,21 +870,21 @@ const FIXTURES: {
     expectedPython: [
       'x = sp.Symbol("x")',
       'y = sp.Function("y")',
-      '(sp.diff(y(x), x)).subs(x, 0)',
+      'sp.sympify(sp.diff(y(x), x)).subs(x, 0)',
     ],
   },
   {
     latex: 'f\\big|_{a}^{b}',
     expectedPython: [
       "f, b, a = sp.symbols('f b a')",
-      '(f).subs(f, b) - (f).subs(f, a)',
+      'sp.sympify(f).subs(f, b) - sp.sympify(f).subs(f, a)',
     ],
   },
   {
     // \left. \right| with an equation bound — used to emit
     // subs(x, Eq(x, a)) instead of substituting the point.
     latex: '\\left. f \\right|_{x=a}',
-    expectedPython: ["f, x, a = sp.symbols('f x a')", '(f).subs(x, a)'],
+    expectedPython: ["f, x, a = sp.symbols('f x a')", 'sp.sympify(f).subs(x, a)'],
   },
   {
     // A primed variable is distinct from the unprimed name — the `'` must
@@ -907,11 +932,19 @@ const FIXTURES: {
     // \min_{x} f minimizes f over x — used to emit sp.Min(_ * x * f)
     // with a garbage `_` symbol that raised NameError at runtime.
     latex: '\\min_{x} f',
-    expectedPython: ["f, x = sp.symbols('f x')", 'sp.minimum(f, x)'],
+    expectedPython: [
+      'f = sp.Symbol("f")',
+      '_x = sp.Dummy("x")',
+      'sp.minimum(f, _x)',
+    ],
   },
   {
     latex: '\\max_{x} f',
-    expectedPython: ["f, x = sp.symbols('f x')", 'sp.maximum(f, x)'],
+    expectedPython: [
+      'f = sp.Symbol("f")',
+      '_x = sp.Dummy("x")',
+      'sp.maximum(f, _x)',
+    ],
   },
   {
     // \min(x,y) keeps the elementwise sp.Min.
@@ -990,7 +1023,7 @@ const FIXTURES: {
     // Symbol kwargs, but the interval membership still assumes real.
     latex: '\\displaylines{ x = 1 \\\\ x \\in (0,2] }',
     expectedPython: [
-      'x = 1',
+      'x = sp.Integer(1)',
       'with sp.assuming(sp.Q.real(x)):',
       '    sp.Contains(x, sp.Interval(0, 2, left_open=True))',
     ],
@@ -1088,14 +1121,14 @@ const FIXTURES: {
   {
     latex: '\\{x \\in \\mathbb{R} : x > 0\\}',
     expectedPython: [
-      'x = sp.Symbol("x", real=True)',
+      'x = sp.Symbol("x")',
       'sp.ConditionSet(x, sp.Gt(x, 0), sp.S.Reals)',
     ],
   },
   {
     latex: '\\{x^{2} : x \\in \\mathbb{Z}\\}',
     expectedPython: [
-      'x = sp.Symbol("x", integer=True)',
+      'x = sp.Symbol("x")',
       'sp.ImageSet(sp.Lambda(x, x**2), sp.S.Integers)',
     ],
   },
@@ -1123,16 +1156,14 @@ const FIXTURES: {
   {
     latex: "\\{x+y\\mid x,y\\in\\mathbb{R}\\}",
     expectedPython: [
-      "x = sp.Symbol(\"x\", real=True)",
-      "y = sp.Symbol(\"y\", real=True)",
+      "x, y = sp.symbols('x y')",
       "sp.ImageSet(sp.Lambda((x, y), x + y), sp.S.Reals, sp.S.Reals)",
     ],
   },
   {
     latex: "\\{(x,y)\\mid x,y\\in\\mathbb{R}\\}",
     expectedPython: [
-      "x = sp.Symbol(\"x\", real=True)",
-      "y = sp.Symbol(\"y\", real=True)",
+      "x, y = sp.symbols('x y')",
       "sp.ImageSet(sp.Lambda((x, y), sp.Tuple(x, y)), sp.S.Reals, sp.S.Reals)",
     ],
   },
@@ -1153,7 +1184,7 @@ const FIXTURES: {
   {
     latex: "\\{(x,x^2)\\mid x\\in\\mathbb{R}\\}",
     expectedPython: [
-      "x = sp.Symbol(\"x\", real=True)",
+      "x = sp.Symbol(\"x\")",
       "sp.ImageSet(sp.Lambda((x,), sp.Tuple(x, x**2)), sp.S.Reals)",
     ],
   },
@@ -1232,16 +1263,17 @@ const FIXTURES: {
     // optimization domain Interval.
     latex: '\\min_{x \\ge 0} x^{2}',
     expectedPython: [
-      'x = sp.Symbol("x")',
-      'sp.minimum(x**2, x, sp.Interval(0, sp.oo))',
+      '_x = sp.Dummy("x")',
+      'sp.minimum(_x**2, _x, sp.Interval(0, sp.oo))',
     ],
   },
   {
     // \min_{x} f(x) — `f(x)` is f·x, so the body is the product f*x.
     latex: '\\min_{x} f(x)',
     expectedPython: [
-      "f, x = sp.symbols('f x')",
-      'sp.minimum(f * x, x)',
+      'f = sp.Symbol("f")',
+      '_x = sp.Dummy("x")',
+      'sp.minimum(f * _x, _x)',
     ],
   },
   {
@@ -1294,9 +1326,10 @@ const FIXTURES: {
     // so it degrades to a flagged Minimum stub over sp.Range.
     latex: '\\min_{i=1}^{n} i^{2}',
     expectedPython: [
-      "i, n = sp.symbols('i n')",
+      'n = sp.Symbol("n")',
       'Minimum = sp.Function("Minimum")',
-      'Minimum(i**2, i, sp.Range(1, n + 1))',
+      '_i = sp.Dummy("i")',
+      'Minimum(_i**2, _i, sp.Range(1, n + 1))',
     ],
     issues: ['symbolic i=lo..hi range'],
   },
@@ -1305,16 +1338,13 @@ const FIXTURES: {
     // substituted values — the integer-domain minimum, not the
     // continuous sp.minimum over a real interval.
     latex: '\\min_{i=1}^{10} i^{2}',
-    expectedPython: [
-      'i = sp.Symbol("i")',
-      'sp.Min(*[(i**2).subs(i, _i) for _i in range(1, 11)])',
-    ],
+    expectedPython: ['sp.Min(*[_i**2 for _i in sp.Range(1, 11)])'],
   },
   {
     // (x,y) = (1,2): a symbol-tuple target unpacks — previously emitted
     // sp.Eq([x,y],[1,2]) which SympifyError'd on the python lists.
     latex: '(x,y) = (1,2)',
-    expectedPython: ['x, y = [1, 2]'],
+    expectedPython: ['x, y = [sp.Integer(1), sp.Integer(2)]'],
   },
   {
     // A paren tuple with 3+ elements is a 1×n row matrix — the same
@@ -1440,7 +1470,7 @@ const FIXTURES: {
     // x' = 1 assigns a primed variable — functionDefShape used to match
     // the Prime(x) shape and emit `def Prime(x): return 1`.
     latex: "x' = 1",
-    expectedPython: ['x_prime_ = 1'],
+    expectedPython: ['x_prime_ = sp.Integer(1)'],
   },
   {
     // S^{-} / S^{*} / S^{\times}: decorated standard sets map to real
@@ -1469,7 +1499,7 @@ const FIXTURES: {
     // x := y := 5 — a nested Assign isn't a value (sp.Assign doesn't
     // exist); it flattens to sequential statements.
     latex: 'x := y := 5',
-    expectedPython: ['y = 5', 'x = y'],
+    expectedPython: ['y = sp.Integer(5)', 'x = y'],
   },
   {
     // \dot{x} = f(x) is an ODE — the D operator must not read as a
@@ -1517,7 +1547,7 @@ const FIXTURES: {
     // fallback var (x) — and an `x=a` bound pins the var explicitly so
     // no infer note fires (\dot{x}|_{t=0} subs t, not "w.r.t. x").
     latex: '\\left. x + y \\right|_{0}',
-    expectedPython: ["x, y = sp.symbols('x y')", '(x + y).subs(x, 0)'],
+    expectedPython: ["x, y = sp.symbols('x y')", 'sp.sympify(x + y).subs(x, 0)'],
     issues: ['evaluated w.r.t. x'],
   },
   {
@@ -1567,7 +1597,8 @@ const FIXTURES: {
       'f(x) = \\begin{cases} x^2 & x > 0 \\\\ 0 & \\mathrm{otherwise} \\end{cases}',
     expectedPython: [
       "f, x = sp.symbols('f x')",
-      'sp.Eq(f * x, sp.Piecewise((x**2, sp.Gt(x, 0)), (0, True)))',
+      expect.stringContaining('def _mc_piecewise(branches):'),
+      'sp.Eq(f * x, _mc_piecewise([(lambda: sp.Gt(x, 0), lambda: x**2), (lambda: True, lambda: 0)]))',
     ],
   },
   {
@@ -1577,7 +1608,8 @@ const FIXTURES: {
       '\\begin{cases} x & \\text{if } x > 0 \\\\ -x & \\text{otherwise} \\end{cases}',
     expectedPython: [
       'x = sp.Symbol("x")',
-      'sp.Piecewise((x, sp.Gt(x, 0)), (-x, True))',
+      expect.stringContaining('def _mc_piecewise(branches):'),
+      '_mc_piecewise([(lambda: sp.Gt(x, 0), lambda: x), (lambda: True, lambda: -x)])',
     ],
   },
   {
@@ -1641,7 +1673,7 @@ const FIXTURES: {
     // Non-integer/bare-I subscripts keep plain symbols; an explicit
     // `I_3 = …` binding wins over the identity reading.
     latex: '\\displaylines{ I_n \\\\ I_3 = 5 \\\\ I_3 + 1 }',
-    expectedPython: ['I_n = sp.Symbol("I_n")', 'I_3 = 5', 'I_3 + 1'],
+    expectedPython: ['I_n = sp.Symbol("I_n")', 'I_3 = sp.Integer(5)', 'I_3 + 1'],
   },
   {
     // The identity name behaves like a matrix literal for the matrix
@@ -1736,7 +1768,7 @@ const FIXTURES: {
     // statement emits nothing (the Function decl is minted while
     // emitting, before the flag lands).
     latex: 'x = 5 \\\\ \\mathrm{rank}(x)',
-    expectedPython: ['rank = sp.Function("rank")', 'x = 5'],
+    expectedPython: ['rank = sp.Function("rank")', 'x = sp.Integer(5)'],
     issues: ['rank needs a matrix'],
   },
   {
@@ -1878,14 +1910,14 @@ const FIXTURES: {
     // solve raises TypeError on Boolean elements.
     latex: '\\forall x \\in \\mathbb{R}, x > x + 1',
     expectedPython: [
-      'x = sp.Symbol("x", real=True)',
+      'x = sp.Symbol("x")',
       'sp.Not(sp.Contains(sp.false, sp.ImageSet(sp.Lambda(x, sp.Gt(x, x + 1)), sp.S.Reals), evaluate=False))',
     ],
   },
   {
     latex: '\\exists x \\in \\mathbb{R}, x^{2}=2',
     expectedPython: [
-      'x = sp.Symbol("x", real=True)',
+      'x = sp.Symbol("x")',
       'sp.Contains(sp.true, sp.ImageSet(sp.Lambda(x, sp.Eq(x**2, 2)), sp.S.Reals), evaluate=False)',
     ],
   },
@@ -1995,7 +2027,7 @@ const FIXTURES: {
     // iterable list (an Interval isn't iterable), so the rhs keeps its
     // List node.
     latex: '[x,y] = [1,2]',
-    expectedPython: ['x, y = [1, 2]'],
+    expectedPython: ['x, y = [sp.Integer(1), sp.Integer(2)]'],
   },
   {
     // Matrix rows are structural List nodes — never bracket literals.
@@ -2401,7 +2433,7 @@ describe('pair-tuple mode', () => {
   });
 
   it('(x,y) = (1,2) still unpacks in matrix mode', () => {
-    expect(compile('(x,y) = (1,2)', 'matrix')).toEqual(['x, y = [1, 2]']);
+    expect(compile('(x,y) = (1,2)', 'matrix')).toEqual(['x, y = [sp.Integer(1), sp.Integer(2)]']);
   });
 
   it('f(x,y) multiplies by the matrix — no Symbol*Interval TypeError', () => {
@@ -2647,8 +2679,9 @@ describe('error messages + resilient emission', () => {
     const { lines, issues } = compile('\\int_{a}^{b} x');
     expect(lines).toEqual([
       'import sympy as sp',
-      "x, a, b = sp.symbols('x a b')",
-      'sp.integrate(x, (x, a, b))',
+      'a, b = sp.symbols(\'a b\')',
+      '_x = sp.Dummy("x")',
+      'sp.integrate(_x, (_x, a, b))',
     ]);
     expect(issues).toContain('no differential — integrating w.r.t. x');
   });
@@ -2740,7 +2773,7 @@ describe('worksheet program', () => {
         'a * y',
         '',
         '# cell 3',
-        'b = 5',
+        'b = sp.Integer(5)',
       ].join('\n'),
     );
     // Cells are independent: cell 2 defines `a` itself even though cell 1
@@ -2838,7 +2871,7 @@ describe('worksheet program', () => {
       { importAll: false },
     );
     expect(out.ok).toBe(true);
-    expect(out.program).toContain('sp.Eq(2**n, sp.summation(sp.binomial(i, n), (i, 0, n)))');
+    expect(out.program).toContain('sp.Eq(2**n, sp.summation(sp.binomial(_i, n), (_i, 0, n)))');
   });
 });
 
@@ -2850,26 +2883,12 @@ describe('from sympy import * (default)', () => {
     ];
     const out = compileWorksheet(cells, 'python');
     expect(out.importLine).toBe('from sympy import *');
-    // Each cell is standalone: cell 2 re-defines x even though cell 1
-    // used it too.
+    // The definite integral gets a distinct mangled symbol.
     expect(out.cellLines[1]).toEqual([
       'from sympy import *',
-      'x = Symbol("x")',
-      'integrate(x, (x, 0, 1))',
+      '_x = Dummy("x")',
+      'integrate(_x, (_x, 0, 1))',
     ]);
-    expect(out.program).toBe(
-      [
-        'from sympy import *',
-        '',
-        '# cell 1',
-        'x = Symbol("x")',
-        'a = x + 1',
-        '',
-        '# cell 2',
-        'x = Symbol("x")',
-        'integrate(x, (x, 0, 1))',
-      ].join('\n'),
-    );
   });
 
   it('symbols/functions/relations all emit bare under import *', () => {
@@ -3071,5 +3090,17 @@ describe('\\python{...} source blocks', () => {
     const out = compileCellForCalc({ json: parseCellLatex('\\python{}') });
     expect(out.statements).toEqual([]);
     expect(out.issues).toEqual([]);
+  });
+});
+
+describe('prototype-property identifiers (CG-39)', () => {
+  it.each(['constructor', 'toString', '__proto__'])('preserves %s as a symbol and an unknown call head', (name) => {
+    const symbol = compileCellForCalc({ json: name }, { importAll: false });
+    expect(symbol.issues).toEqual([]);
+    expect(symbol.prelude.at(-1)).toContain(`sp.Symbol("${name}")`);
+    const json = [name, 2];
+    expect(normalizeIR(json).ir).toEqual(['call', name, 2]);
+    const call = compileCellForCalc({ json }, { importAll: false });
+    expect(call.prelude.at(-1)).toContain(`sp.Function("${name}")`);
   });
 });

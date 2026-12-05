@@ -395,3 +395,10 @@ describe('plot theming', () => {
     expect(created.dragmode).toBe('pan');
   });
 });
+
+it('plot bounds distinguish Pi from the variable in a chained inequality', () => {
+  const program = compileCellForCalc({
+    json: parseCellLatex(String.raw`\text{plot} x^2 \text{ for } 0<x<\pi`),
+  });
+  expect(program.statements[0].code).toContain('"x": (0, pi)');
+});

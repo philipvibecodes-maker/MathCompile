@@ -50,7 +50,7 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
       expect.stringContaining('def clean_and_simplify'),
     ]);
     expect(prog.statements).toEqual([
-      { code: `a = 5\n${F('sp.Eq(sp.Symbol("a"), a)')}` },
+      { code: `a = sp.Integer(5)\n${F('sp.Eq(sp.Symbol("a"), a)')}` },
     ]);
   });
 
@@ -65,9 +65,9 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
 
   it('lowers integrals/sums to sympy calls like the python target', () => {
     const prog = calc('\\int_{0}^{1}x\\,dx');
-    expect(prog.statements[0].code).toBe(F('sp.integrate(x, (x, 0, 1))'));
+    expect(prog.statements[0].code).toBe(F('sp.integrate(_x, (_x, 0, 1))'));
     expect(calc('\\sum_{i=0}^{n}\\binom{i}{n}').statements[0].code).toBe(
-      F('sp.summation(sp.binomial(i, n), (i, 0, n))'),
+      F('sp.summation(sp.binomial(_i, n), (_i, 0, n))'),
     );
   });
 
@@ -117,22 +117,22 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
   it('emits two-sided limits (dir +-), keeping variable and direction', () => {
     // sp.limit's default dir='+' would silently right-hand a bare \lim.
     expect(calc('\\lim_{x\\to0}\\frac{1}{x}').statements[0].code).toBe(
-      F("sp.limit(1 / x, x, 0, dir='+-')"),
+      F('sp.limit(sp.sympify(1) / _x, _x, 0, dir=\'+-\')'),
     );
     expect(calc('\\lim_{x\\to0^{+}}\\frac{1}{x}').statements[0].code).toBe(
-      F("sp.limit(1 / x, x, 0, dir='+')"),
+      F(`sp.limit(sp.sympify(1) / _x, _x, 0, dir='+')`),
     );
     expect(calc('\\lim_{x\\to0^{-}}\\frac{1}{x}').statements[0].code).toBe(
-      F("sp.limit(1 / x, x, 0, dir='-')"),
+      F(`sp.limit(sp.sympify(1) / _x, _x, 0, dir='-')`),
     );
   });
 
   it('lowers eval bars to .subs', () => {
     expect(calc('\\left.x^{2}\\right|_{x=3}').statements[0].code).toBe(
-      F('(x**2).subs(x, 3)'),
+      F('sp.sympify(x**2).subs(x, 3)'),
     );
     expect(calc('\\left.x^{2}\\right|_{1}^{3}').statements[0].code).toBe(
-      F('(x**2).subs(x, 3) - (x**2).subs(x, 1)'),
+      F('sp.sympify(x**2).subs(x, 3) - sp.sympify(x**2).subs(x, 1)'),
     );
   });
 
@@ -196,21 +196,32 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
     expect(calc('i^{2}').statements[0].code).toBe(F('sp.I**2'));
     // The index is bound by the operator — it stays a plain symbol.
     expect(calc('\\sum_{i=0}^{n}i').statements[0].code).toBe(
-      F('sp.summation(i, (i, 0, n))'),
+      F('sp.summation(_i, (_i, 0, n))'),
     );
+  });
+
+  it('uses mangled names for summation and finite extrema', () => {
+    const prog = calc(String.raw`\displaylines{\sum_{i=1}^{10}i^2\\\min_{i=1}^{3}2\\\min_{j=1}^{3}j^{2}}`);
+    expect(prog.prelude.at(-1)).toBe('_i = sp.Dummy("i")');
+    expect(prog.prelude.some((line) => /^[ij] = /.test(line))).toBe(false);
+    expect(prog.statements.map((s) => s.code)).toEqual([
+      F('sp.summation(_i**2, (_i, 1, 10))'),
+      F('2'),
+      F('sp.Min(*[_j**2 for _j in sp.Range(1, 4)])'),
+    ]);
   });
 
   it('keeps int/int division exact as Rational', () => {
     expect(calc('\\frac{10^{6}}{3}').statements[0].code).toBe(
       F('sp.Rational(10**6, 3)'),
     );
-    expect(calc('\\frac{x}{3}').statements[0].code).toBe(F('x / 3'));
+    expect(calc('\\frac{x}{3}').statements[0].code).toBe(F('x / sp.sympify(3)'));
   });
 
   it('strips \\limits so \\sum\\limits parses', () => {
     const prog = calc('\\sum\\limits_{i=1}^{n}i');
     expect(prog.issues.filter((i) => i.severity === 'error')).toEqual([]);
-    expect(prog.statements[0].code).toBe(F('sp.summation(i, (i, 1, n))'));
+    expect(prog.statements[0].code).toBe(F('sp.summation(_i, (_i, 1, n))'));
   });
 
   it('flags half-empty bounds on sums like integrals', () => {
@@ -238,7 +249,7 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
 
   it('emits \\min_{x} f as sp.minimum over the variable', () => {
     expect(calc('\\min_{x}x^{2}').statements[0].code).toBe(
-      F('sp.minimum(x**2, x)'),
+      F('sp.minimum(_x**2, _x)'),
     );
   });
 
@@ -287,7 +298,7 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
     // pair binds the outermost sign.
     expect(
       calc('\\int_{0}^{1}\\int_{0}^{x}y\\text{d}y\\text{d}x').statements[0].code,
-    ).toBe(F('sp.integrate(sp.integrate(y, (y, 0, x)), (x, 0, 1))'));
+    ).toBe(F('sp.integrate(sp.integrate(_y, (_y, 0, _x)), (_x, 0, 1))'));
   });
 
   it('folds multiple differentials on one sign into an iterated integral', () => {
@@ -840,7 +851,7 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
     // `Rational(3**-1, 2)` fed sympy a float 0.333… — a giant binary
     // fraction instead of 1/6.
     expect(calc('\\frac{3^{-1}}{2}').statements[0].code).toBe(
-      F('sp.Rational(sp.Pow(3, -1), 2)'),
+      F('sp.Pow(3, -1) / 2'),
     );
     expect(calc('2^{-1}').statements[0].code).toBe(F('sp.Pow(2, -1)'));
   });
@@ -920,6 +931,30 @@ describe('compileCellsForCalc (worksheet cells share one scope)', () => {
     // No Symbol("a") decl below — a is already bound by cell 1.
     expect(prog.cells[1].defs).toEqual([]);
     expect(prog.cells[1].statements[0].code).toBe(F('a + 1'));
+  });
+
+  it.each([true, false])('converts known math scalars once (importAll=%s)', (importAll) => {
+    const sp = importAll ? '' : 'sp.';
+    const prog = compileCellsForCalc([
+      { json: parseCellLatex(String.raw`\displaylines{a=2\\ \frac{1}{a}}`) },
+      { json: parseCellLatex('b=a+1') },
+      { json: parseCellLatex(String.raw`\frac{1}{b}`) },
+    ], { importAll });
+    expect(prog.cells[0].statements[0].code).toContain(`a = ${sp}Integer(2)\n`);
+    expect(prog.cells[0].statements[1].code).toBe(F('1 / a'));
+    expect(prog.cells[1].statements[0].code).toContain('b = a + 1');
+    expect(prog.cells[2].statements[0].code).toBe(F('1 / b'));
+  });
+
+  it('converts at division for a parameter or an opaque Python value', () => {
+    const body = calc(String.raw`\text{def} f(x)=\frac{1}{x}`);
+    expect(body.statements[0].code).toContain('return sp.sympify(1) / x');
+    const prog = compileCellsForCalc([
+      { json: ['PythonSource', 'a = 2'] },
+      { json: parseCellLatex(String.raw`\frac{1}{a}`) },
+    ], { importAll: false });
+    expect(prog.cells[0].statements[0].code).toBe('a = 2');
+    expect(prog.cells[1].statements[0].code).toBe(F('sp.sympify(1) / a'));
   });
 
   it('does not leak a later cell\'s declarations upward', () => {
@@ -1797,7 +1832,7 @@ describe('shownPrograms (generating-code block assembly)', () => {
     const prog = calcAll('a = 5', '\\text{def} f(x) = x^2', 'a + 1');
     const { code } = shownPrograms(prog);
     expect(code).toContain('_mc_display_value = clean_and_simplify(a + 1)');
-    expect(code).toContain('a = 5');
+    expect(code).toContain('a = sp.Integer(5)');
     expect(code).toContain('def f(x):');
     expect(code).toContain('sp.Eq(sp.Symbol("a"), a)');
     expect(code).toContain('sp.Function("f")');
@@ -1901,7 +1936,7 @@ describe('calculator import-* mode (from sympy import *)', () => {
     const prog = calcAllStar('a = 5', 'a + 1');
     expect(prog.cells[0].statements).toEqual([
       {
-        code: `if "a" in globals(): raise NameError("math binding is immutable: a")\na = 5\n${F('Eq(Symbol("a"), a)')}`,
+        code: `if "a" in globals(): raise NameError("math binding is immutable: a")\na = Integer(5)\n${F('Eq(Symbol("a"), a)')}`,
       },
     ]);
     expect(prog.cells[1].statements).toEqual([

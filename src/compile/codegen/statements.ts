@@ -3,18 +3,20 @@ import { isDefNode } from '../ir/normalized';
 import type { Scope } from './scope';
 import type { StatementOut } from './types';
 import { isArr, isStr, isHead, headOf } from './nodes';
-import { freeNames } from './analysis';
+import { isVariableName, freeNames, isIntExpr } from './analysis';
 import { emitPlotPython, plotDomainBounds } from './plotting';
 
 interface StatementEmitter {
   scope: Scope;
   emit(node: MathJson | undefined, minPrec?: number): string;
+  refineMembership(node: MathJson): string | undefined;
   assumingWrap(node: MathJson): string | null;
+  isSympyScalar(node: MathJson | undefined): boolean;
   matrixValued(node: MathJson | undefined, minted?: boolean): boolean;
   isSetish(node: MathJson | undefined): boolean;
   isFiniteSet(node: MathJson | undefined): boolean;
   emitMember(node: MathJson): string;
-  relationalDomain(node: MathJson | undefined): [string, string] | undefined;
+  relationalDomain(node: MathJson | undefined, variable?: string): [string, string] | undefined;
 }
 
 const CALC_LAYOUT_WORDS: Record<string, string> = {
@@ -30,7 +32,7 @@ function calcDisplayLayout(node: MathJson): string | undefined {
   const h = headOf(node);
   if (h !== 'call' && h !== 'MatrixMethod') return undefined;
   const w = isStr(node[1]) ? node[1] : undefined;
-  return w === undefined ? undefined : CALC_LAYOUT_WORDS[w];
+  return w !== undefined && Object.hasOwn(CALC_LAYOUT_WORDS, w) ? CALC_LAYOUT_WORDS[w] : undefined;
 }
 
 // Emit a single expression statement, dropping it when emission flagged
@@ -43,8 +45,11 @@ function emitExprStatement(node: MathJson, emitter: StatementEmitter): Statement
   // Compound memberships (`x \in (a,b]`) emit inside `with assuming(...)`
   // so Contains sees the member's implied domain; the membership itself
   // stays the row's display expression.
+  const update = emitter.refineMembership(node);
+  const prefix = update === undefined ? [] : [update];
   const wrap = emitter.assumingWrap(node);
-  if (wrap) return { lines: [wrap, `    ${line}`], display: line };
+  if (wrap) return { lines: [...prefix, wrap, `    ${line}`], display: line };
+  if (update !== undefined) return { lines: [update, line], display: line };
   // Structured results (a basis, eigen-triples) eval through the
   // runtime's layout markers on the calculator path — the python
   // target keeps the plain SymPy call.
@@ -98,13 +103,26 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
     // RHS emits first so `x = x + 1` collects x as a symbol; the Assign
     // then marks `x` bound for later statements/cells.
     const before = emitter.scope.errorCount;
-    const rhs = emitter.emit(node[2]);
+    const source = node[2];
+    const scalar = emitter.isSympyScalar(source) || isIntExpr(source);
+    const emitValue = (value: MathJson) => {
+      const text = emitter.emit(value);
+      return isIntExpr(value) && !emitter.isSympyScalar(value) ? `${sp}Integer(${text})` : text;
+    };
+    const unpack = isHead(node[1], 'List') && (isHead(source, 'List') || isHead(source, 'Tuple'))
+      && node[1].length === source.length ? source.slice(1) : undefined;
+    const unpackScalars = unpack?.map((value) => emitter.isSympyScalar(value) || isIntExpr(value));
+    const rhs = unpack ? `[${unpack.map((value) => emitValue(value)).join(', ')}]` : emitValue(source);
     if (emitter.scope.errorCount > before) return { lines: [] };
     // (x, y) = (1, 2) — python tuple-unpack; every member binds.
     if (isHead(node[1], 'List')) {
       const members = node[1].slice(1).filter(isStr);
       if (!emitter.scope.canDefine(members)) return { lines: [] };
-      for (const m of members) emitter.scope.markDefined(m);
+      members.forEach((name, i) => {
+        if (unpackScalars?.[i])
+          emitter.scope.bindAssigned(name, { scalar: true, matrix: false, set: false, finite: false, list: false });
+        else emitter.scope.markDefined(name);
+      });
       emitter.scope.commitDefinitions(members);
       const idents = members.map((m) => emitter.scope.ident(m)).join(', ');
       return {
@@ -151,6 +169,7 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
         set: setRhs,
         finite: finiteRhs,
         list: listRhs,
+        scalar,
       });
     // The lambda's params are the callable's declared signature — after
     // bindAssigned so the record isn't cleared, and kept out of `fnArgs`
@@ -227,7 +246,7 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
     if (
       isHead(node[3], 'List') ||
       isHead(node[3], 'Tuple') ||
-      emitter.matrixValued(node[3], true)
+      emitter.scope.withBoundOnly(params, () => emitter.matrixValued(node[3], true))
     )
       emitter.scope.emit.matrixFns.add(name);
     emitter.scope.commitDefinitions([name]);
@@ -324,7 +343,7 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
     // A `\text{for}` domain carries per-variable (lo, hi) bounds —
     // either end may be absent (a one-sided bound keeps the signature's
     // default end; the worker fills None with its default).
-    const bounds = plotDomainBounds(node[2]);
+    const bounds = plotDomainBounds(node[2], (name) => !emitter.scope.isValueBound(name));
     const domain = new Map<string, { lo?: string; hi?: string }>(
       bounds.map(
         ({ v, lo, hi }): [string, { lo?: string; hi?: string }] => [
@@ -380,10 +399,10 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
     let rd: [string, string] | undefined;
     if (domain !== undefined) {
       // `eq \text{ for } x \in S` / `x > a` — solveset over the domain.
-      if (isHead(domain, 'Element') && isStr(domain[1])) {
+      if (isHead(domain, 'Element') && isVariableName(domain[1])) {
         call = `${sp}solveset(${eqText}, ${emitter.emit(domain[1])}, domain=${emitter.emit(domain[2])})`;
         if (dispVars.length === 0) dispVars = [domain[1]];
-      } else if ((rd = emitter.relationalDomain(domain)) !== undefined) {
+      } else if ((rd = emitter.relationalDomain(domain, varNames.length === 1 ? varNames[0] : undefined)) !== undefined) {
         call = `${sp}solveset(${eqText}, ${emitter.emit(rd[1])}, domain=${rd[0]})`;
         if (dispVars.length === 0) dispVars = [rd[1]];
       } else if (isStr(domain)) {

@@ -404,7 +404,7 @@ export const NORMALIZE_RULES: NormalizeRule[] = [
     // name rather than collapsing to the unmarked one.
     why: 'accent-decorated symbols mint a distinct suffixed name',
     when: (h, node) =>
-      ACCENT_SUFFIX[h] !== undefined && node.length >= 2,
+      Object.hasOwn(ACCENT_SUFFIX, h) && node.length >= 2,
     rewrite: (node, ctx) =>
       `${flattenSubscript(ctx.norm(node[1]))}_${ACCENT_SUFFIX[head(node) as string]}`,
   },

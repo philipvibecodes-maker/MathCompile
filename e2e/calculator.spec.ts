@@ -173,6 +173,48 @@ test('a cell evaluates in the context of the cells above it', async () => {
   ).toContainText('12');
 });
 
+test('local sum indices coexist with worksheet values and exact division', async () => {
+  test.setTimeout(120_000);
+  const input = String.raw`\displaylines{x=3\\\sum_{x=1}^{x}x\\\frac{1}{x}\\\left.x\right|_{0}^{1}}`;
+  await cell(0).evaluate((el, latex) => { (el as { value: string }).value = latex; }, input);
+  await setTarget('calculator');
+  await expect(page.locator('.engine-chip')).toContainText('SymPy ready', { timeout: 90_000 });
+  const rows = page.locator('.calc-math .mq-root-block');
+  await expect(rows.nth(1)).toHaveText('6');
+  await expect(rows.nth(2).locator('.mq-numerator')).toHaveText('1');
+  await expect(rows.nth(2).locator('.mq-denominator')).toHaveText('3');
+  await expect(rows.nth(3)).toHaveText('0');
+});
+
+test('mangled indices preserve nested bounds and stay visible to Python', async () => {
+  test.setTimeout(120_000);
+  const input = String.raw`\displaylines{\sum_{i=1}^{3}\left(i+\sum_{i=1}^{i}i\right)\\\min_{i=1}^{3}2\\\min_{j=1}^{3}j^2\\i^2}`;
+  await cell(0).evaluate((el, latex) => { (el as { value: string }).value = latex; }, input);
+  await setTarget('calculator');
+  await expect(page.locator('.engine-chip')).toContainText('SymPy ready', { timeout: 90_000 });
+  const rows = page.locator('.calc-math .mq-root-block');
+  await expect(rows.nth(0)).toHaveText('16');
+  await expect(rows.nth(1)).toHaveText('2');
+  await expect(rows.nth(2)).toHaveText('1');
+  await expect(rows.nth(3)).toHaveText('−1');
+
+  await page.locator('.add-python').click();
+  await page.locator('textarea.py-input').fill('print(_i.is_Dummy)');
+  await expect(page.locator('.calc-stdout')).toHaveText('True');
+});
+
+test('membership refines a previously displayed symbol for later solves', async () => {
+  test.setTimeout(120_000);
+  const inputs = ['x', String.raw`x\in\mathbb{Z}`, String.raw`\text{solve} x^2=2,x`];
+  for (const [i, latex] of inputs.entries()) {
+    if (i > 0) await page.locator('.add-expr').click();
+    await cell(i).evaluate((el, value) => { (el as { value: string }).value = value; }, latex);
+  }
+  await setTarget('calculator');
+  await expect(page.locator('.engine-chip')).toContainText('SymPy ready', { timeout: 90_000 });
+  await expect(page.locator('.expr-row').nth(2).locator('.calc-math .mq-root-block')).toContainText('∅');
+});
+
 test('prior cells fold by default in the generating-code block', async () => {
   await setTarget('calculator');
 

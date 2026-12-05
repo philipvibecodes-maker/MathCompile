@@ -241,17 +241,11 @@ export function emitFunction(
         // like operator-bound names: `i \mapsto i^2` binds a plain
         // Symbol — `Lambda(sp.I, …)` can't take the imaginary constant.
         const rawParams = args.slice(1).map((p) => (isStr(p) ? p : 'x'));
-        // lambdaBound pushes before the params' idents mint (a param
-        // named `i` stays a plain Symbol); `bound` pushes after, so the
-        // minted names themselves aren't treated as already-bound.
         return emitter.scope.withLambdaBound(rawParams, () => {
           const params = rawParams.map((p) => emitter.sym(p));
-          return emitter.scope.withBound(rawParams, () => {
-            const body = emitter.emit(args[0]);
-            const sig =
-              params.length === 1 ? params[0] : `(${params.join(', ')})`;
-            return [`${emitter.sp}Lambda(${sig}, ${body})`, PREC_LOW];
-          });
+          const body = emitter.emit(args[0]);
+          const sig = params.length === 1 ? params[0] : `(${params.join(', ')})`;
+          return [`${emitter.sp}Lambda(${sig}, ${body})`, PREC_LOW];
         });
       }
   }

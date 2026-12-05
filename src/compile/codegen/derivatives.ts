@@ -64,6 +64,7 @@ export function emitDerivative(
                 ]
               : [`${emitter.sp}diff(${f}, ${x})`, PREC_ATOM];
           },
+          true,
         );
       }
       case 'TotalD': {
