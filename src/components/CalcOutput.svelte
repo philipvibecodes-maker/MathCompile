@@ -29,12 +29,9 @@
   let failed = $state('');
   // Per-cell opt-in to the generated-code block at the end of the cell.
   let showCode = $state(false);
-  // The emitted program for this cell; displayCode is the same program
-  // with the `e = ...` display-plumbing capture lines inlined for
-  // expression statements (the settings menu's plumbing toggle picks
-  // between them).
+  // The exact emitted program executed for this cell, including visible
+  // `_mc_display_value` result capture.
   let cellCode = $state('');
-  let cellDisplayCode = $state('');
   // Folded body of the clean_and_simplify helper block in the code block.
   let showHelpers = $state(false);
   // For the Copied flash on the code block's copy button.
@@ -83,13 +80,9 @@
     // This cell evaluates in the context of every cell above it — an
     // edit anywhere in the prefix re-triggers this cell's eval, so the
     // subscription covers the whole prefix's latex, not just ours.
-    const prefixLatex = appStore.cells
+    const prefix = appStore.cells
       .slice(0, index + 1)
-      // Python cells contribute nothing parseable to the interim
-      // engine's context — their source isn't latex.
-      .map((c) => (c.kind === 'python' ? '' : c.latex));
-    // The empty check reads the cell's own text, not the masked prefix —
-    // a python cell's source is what it evaluates.
+      .map(({ kind, latex }) => ({ kind, latex }));
     const latex = cell.latex;
     // Read here so toggling the (a,b) pref re-triggers the eval below.
     const pairTuple = appStore.pairTuple;
@@ -107,7 +100,6 @@
       interim = false;
       failed = '';
       cellCode = '';
-      cellDisplayCode = '';
       return;
     }
     pending = true;
@@ -120,7 +112,12 @@
       // The `pending` guard keeps a late interim from overwriting real
       // rows that already landed.
       if (calcEngine.status !== 'ready' && cell.kind === 'math') {
-        interimEvaluate(latex, prefixLatex.slice(0, -1), {
+        // The interim engine only parses math, but the subscription
+        // above also tracks Python source for the real evaluation.
+        const priorMath = prefix.slice(0, -1).map((c) =>
+          c.kind === 'math' ? c.latex : '',
+        );
+        interimEvaluate(latex, priorMath, {
           pairTuple,
         }).then((r) => {
           if (mine === seq && pending && r.length > 0) {
@@ -140,17 +137,16 @@
           if (mine !== seq) return;
           rows = r.rows;
           cellCode = r.code ?? '';
-          cellDisplayCode = r.displayCode ?? '';
           pending = false;
           interim = false;
           failed = '';
         },
         (e) => {
           if (mine !== seq) return;
+          rows = [];
           pending = false;
           interim = false;
           cellCode = '';
-          cellDisplayCode = '';
           failed = e instanceof Error ? e.message : String(e);
         },
       );
@@ -212,11 +208,7 @@
   // The shown program and its folded regions: the helper block and
   // every prior cell's section start collapsed; this cell's section
   // always stays expanded.
-  const shownCode = $derived(
-    appStore.showPlumbing && cellDisplayCode !== ''
-      ? cellDisplayCode
-      : cellCode,
-  );
+  const shownCode = $derived(cellCode);
   const codeSplit = $derived(splitHelperBlock(shownCode));
   const codeSections = $derived(
     codeSplit === null ? [] : splitCellSections(codeSplit.rest),
@@ -275,11 +267,16 @@
       <code class="issue-text">{failed}</code>
       <CopyButton text={failed} />
     </div>
-  {:else if rows.length > 0}
-    <div class="calc-rows" class:pending={pending}>
+  {:else}
+    {#if rows.length > 0}
+      <div class="calc-rows" class:pending={pending}>
       {#each rows as row, i (i)}
-        <div class="calc-row">
-          {#if row.ok}
+        <div class="calc-row" class:updating={i === 0 && pending && !interim}>
+          <div class="calc-row-content">
+          {#if row.stdout}
+            <pre class="calc-stdout">{row.stdout}</pre>
+          {/if}
+          {#if row.ok && !row.stdout}
             {#if row.plot !== undefined}
               <PlotView plot={row.plot} />
             {:else}
@@ -295,7 +292,7 @@
                 {/if}
               </div>
             {/if}
-          {:else}
+          {:else if !row.ok}
             <div
               class="issue-line issue-{(row.severity ?? 'error') === 'error'
                 ? 'error'
@@ -310,6 +307,10 @@
               <CopyButton text={row.error} />
             </div>
           {/if}
+          </div>
+          {#if i === 0 && pending && !interim}
+            <span class="calc-stale" role="status">Updating…</span>
+          {/if}
         </div>
       {/each}
       {#if interim}
@@ -319,7 +320,9 @@
           >estimate · SymPy still loading</span
         >
       {/if}
-      {#if showCode && cellCode !== ''}
+      </div>
+    {/if}
+    {#if showCode && cellCode !== ''}
         {#if codeSplit}
           <pre class="calc-code has-fold"><button
               type="button"
@@ -387,11 +390,11 @@
                 >{/each}</code
             ></pre>
         {/if}
-      {/if}
-    </div>
-  {:else if pending}
-    <!-- Empty cells and complete-but-empty results render nothing — a
-         bare '…' reads as "still evaluating" forever. -->
-    <span class="calc-status">{statusLabel}</span>
+    {/if}
+    {#if pending && rows.length === 0}
+      <!-- Empty cells and complete-but-empty results render nothing — a
+           bare '…' reads as "still evaluating" forever. -->
+      <span class="calc-status">{statusLabel}</span>
+    {/if}
   {/if}
 </div>

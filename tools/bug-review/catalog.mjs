@@ -7,9 +7,14 @@ export const SOURCE = {
   reviewBaseline: '8e69e4d92e18b534d51a98f369c66a6778ea6637',
 };
 export const REPORTS = { UI: 'ui', CG: 'codegen', RENDER: 'rendering', PLOT: 'plotting' };
-// Fixed by PR #114. Keep the historical report Markdown unchanged, but do not
-// offer resolved findings in the active reproduction queue.
-export const FIXED_FINDINGS = new Set(['CG-02', 'CG-16', 'CG-21']);
+// Resolved or made inapplicable by the current architecture. Keep the
+// historical report Markdown unchanged, but do not offer retired findings in
+// the active reproduction queue.
+export const FIXED_FINDINGS = new Set([
+  'CG-02', 'CG-08', 'CG-09', 'CG-11', 'CG-16', 'CG-21', 'CG-38',
+  'RENDER-02', 'RENDER-07', 'RENDER-13', 'RENDER-16',
+  'UI-16',
+]);
 
 export async function readCatalog(root) {
   const findings = [];
@@ -29,8 +34,8 @@ export async function readCatalog(root) {
       findings.push({ id: match[2], title: match[3], area, severity: severity.toLowerCase(), path, line: i + 1, markdown });
     }
   }
-  if (findings.length !== 124 || new Set(findings.map(f => f.id)).size !== 124)
-    throw new Error(`Expected 124 unique unresolved findings, found ${findings.length}`);
+  if (findings.length !== 115 || new Set(findings.map(f => f.id)).size !== 115)
+    throw new Error(`Expected 115 unique unresolved findings, found ${findings.length}`);
   return findings;
 }
 

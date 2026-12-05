@@ -57,99 +57,6 @@ function emitExprStatement(node: MathJson, emitter: StatementEmitter): Statement
   return { lines: [line] };
 }
 
-// A `\python` body's last line can be an expression — eval it and show
-// the value (REPL lane), like the trailing line at a python prompt.
-// Returns undefined for statement-ending bodies (they echo the source):
-// statement keywords, assignments, `;` chains, suite members (indented
-// or `\`-continued), and unbalanced brackets — the conservative check
-// keeps a partial expression from replacing the source with a
-// SyntaxError row.
-const PY_STMT_LINE_RE =
-  /^[ \t]*(def|class|import|from|if|elif|else|for|while|try|except|finally|with|return|raise|assert|del|global|nonlocal|pass|break|continue|yield)\b/;
-// `=` that isn't part of ==, !=, <=, >=, :=, +=, **=, … — assignment
-// lines exec but aren't eval'able expressions.
-const PY_ASSIGN_RE = /(?<![=<>!:+\-*/%&|^~@])=(?![=>])/;
-
-// `def`/`async def` blocks (decorators included), `name = lambda` binds,
-// and `# @latex` annotation comments are definitions — worksheet inputs,
-// not results — so they never echo as a result row. The rest of the
-// source still echoes per the REPL convention; an empty remainder means
-// the cell only binds functions and evaluates silently.
-const PY_DEF_LINE_RE = /^(?:async[ \t]+)?def[ \t]/;
-const PY_LAMBDA_ASSIGN_RE =
-  /^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*[ \t]*(?::[^=\n]+)?=[ \t]*lambda\b/;
-const PY_LATEX_NOTE_RE = /^#[ \t]*@?latex\b/;
-
-function pythonSourceSansDefs(code: string): string {
-  const kept: string[] = [];
-  // `dropping` marks lines inside a def region (decorators, signature,
-  // suite, and the blank/comment run that follows it). `cont` is an open
-  // bracket/backslash continuation — those lines belong to whichever
-  // statement opened them.
-  let dropping = false;
-  let cont = false;
-  let depth = 0;
-  for (const raw of code.split('\n')) {
-    const line = raw.trim();
-    if (cont) {
-      for (const c of raw) {
-        if (c === '(' || c === '[' || c === '{') depth++;
-        else if (c === ')' || c === ']' || c === '}') depth--;
-      }
-      cont = depth > 0 || line.endsWith('\\');
-      if (!dropping) kept.push(raw);
-      continue;
-    }
-    if (line === '' || line.startsWith('#')) {
-      if (!dropping && !PY_LATEX_NOTE_RE.test(line)) kept.push(raw);
-      continue;
-    }
-    if (/^\s/.test(raw)) {
-      // Indented lines are suite members of the open region.
-      if (!dropping) kept.push(raw);
-      continue;
-    }
-    // A fresh top-level statement ends any open def suite.
-    dropping =
-      line.startsWith('@') ||
-      PY_DEF_LINE_RE.test(line) ||
-      PY_LAMBDA_ASSIGN_RE.test(line);
-    if (!dropping) kept.push(raw);
-    depth = 0;
-    for (const c of raw) {
-      if (c === '(' || c === '[' || c === '{') depth++;
-      else if (c === ')' || c === ']' || c === '}') depth--;
-    }
-    cont = depth > 0 || line.endsWith('\\');
-  }
-  return kept.join('\n');
-}
-
-function trailingPythonExpr(code: string): string | undefined {
-  const lines = code.split('\n');
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const line = lines[i].trim();
-    if (line === '' || line.startsWith('#')) continue;
-    if (
-      lines[i - 1]?.trimEnd().endsWith('\\') || // glued to the line above
-      /^\s/.test(lines[i]) || // suite member, not a top-level line
-      PY_STMT_LINE_RE.test(line) ||
-      PY_ASSIGN_RE.test(line) ||
-      line.includes(';') ||
-      /[+\-*/%&|^~@<>=,\\]$/.test(line)
-    )
-      return undefined;
-    let depth = 0;
-    for (const c of line) {
-      if (c === '(' || c === '[' || c === '{') depth++;
-      else if (c === ')' || c === ']' || c === '}') depth--;
-      if (depth < 0) return undefined;
-    }
-    return depth === 0 ? line : undefined;
-  }
-  return undefined;
-}
-
 // `a = 5` shows `a = 5` — a fresh Symbol for the target renders the raw
 // name (`x_{1}` shows subscripted, not `x_1`). Matrix/set RHSs need
 // evaluate=False: Eq(Symbol, Matrix|FiniteSet) collapses to literal False.
@@ -163,6 +70,26 @@ function assignDisplay(
   return `${sp}Eq(${sp}Symbol(${JSON.stringify(name)}), ${rhs}${uneval})`;
 }
 
+// Python cells are intentionally opaque to the TypeScript compiler. Enforce
+// the same immutable binding rule at the one place that knows their actual
+// namespace: the visible generated Python program.
+const immutableGuard = (pairs: readonly (readonly [string, string])[]): string => {
+  const present = pairs
+    .map(([, ident]) => `${JSON.stringify(ident)} in globals()`)
+    .join(' or ');
+  const names = pairs.map(([raw]) => raw).join(', ');
+  return `if ${present}: raise NameError(${JSON.stringify(`math binding is immutable: ${names}`)})`;
+};
+
+const guardedBinding = (
+  emitter: StatementEmitter,
+  pairs: readonly (readonly [string, string])[],
+  lines: string[],
+): string[] =>
+  emitter.scope.sharedRuntime
+    ? [immutableGuard(pairs), ...lines]
+    : lines;
+
 export function emitStatement(node: MathJson, emitter: StatementEmitter): StatementOut {
   const sp = emitter.scope.qualified ? 'sp.' : '';
   if (!isArr(node)) return emitExprStatement(node, emitter);
@@ -172,22 +99,27 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
     // then marks `x` bound for later statements/cells.
     const before = emitter.scope.errorCount;
     const rhs = emitter.emit(node[2]);
+    if (emitter.scope.errorCount > before) return { lines: [] };
     // (x, y) = (1, 2) — python tuple-unpack; every member binds.
     if (isHead(node[1], 'List')) {
       const members = node[1].slice(1).filter(isStr);
+      if (!emitter.scope.canDefine(members)) return { lines: [] };
       for (const m of members) emitter.scope.markDefined(m);
-      if (emitter.scope.errorCount > before) return { lines: [] };
-      for (const m of new Set(members)) emitter.scope.recordDefinition(m);
+      emitter.scope.commitDefinitions(members);
       const idents = members.map((m) => emitter.scope.ident(m)).join(', ');
       return {
-        lines: [`${idents} = ${rhs}`],
+        lines: guardedBinding(
+          emitter,
+          members.map((m) => [m, emitter.scope.ident(m)] as const),
+          [`${idents} = ${rhs}`],
+        ),
         display: `${sp}Eq(${sp}Tuple(${members
           .map((m) => `${sp}Symbol(${JSON.stringify(m)})`)
-          .join(', ')}), ${emitter.emitMember(node[2])}, evaluate=False)`,
-        defines: true,
+          .join(', ')}), ${sp}Tuple(${members.map((m) => emitter.scope.ident(m)).join(', ')}), evaluate=False)`,
       };
     }
     const name = isStr(node[1]) ? node[1] : 'result';
+    if (!emitter.scope.canDefine([name])) return { lines: [] };
     // `f = x \mapsto body` binds a callable — later `f(…)` call-folds
     // like a def'd name instead of flagging a bound-value call.
     const lambdaMatrixFn =
@@ -229,21 +161,24 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
       if (lambdaMatrixFn) emitter.scope.emit.matrixFns.add(node[1]);
     }
     if (emitter.scope.errorCount > before) return { lines: [] };
-    emitter.scope.recordDefinition(name);
+    emitter.scope.commitDefinitions([name]);
     // A python-list RHS binds a raw list (`u = [1, 2, 3]`), which
     // Eq can't sympify — display it as the column vector the ops
     // treat it as, unevaluated like other matrix/set RHSes.
-    const displayRhs =
-      listRhs && !matrixRhs ? `${sp}Matrix(${rhs})` : rhs;
     return {
-      lines: [`${emitter.scope.ident(name)} = ${rhs}`],
+      lines: guardedBinding(
+        emitter,
+        [[name, emitter.scope.ident(name)]],
+        [`${emitter.scope.ident(name)} = ${rhs}`],
+      ),
       display: assignDisplay(
         sp,
         name,
-        displayRhs,
+        listRhs && !matrixRhs
+          ? `${sp}Matrix(${emitter.scope.ident(name)})`
+          : emitter.scope.ident(name),
         matrixRhs || setRhs || listRhs,
       ),
-      defines: true,
     };
   }
   // `\text{def} f(x)` — a declaration without a body: f binds an
@@ -253,10 +188,15 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
     const params = isHead(node[2], 'List')
       ? node[2].slice(1).filter(isStr)
       : [];
+    if (!emitter.scope.canDefine([name])) return { lines: [] };
     emitter.scope.claimFunction(name, params);
-    emitter.scope.recordDefinition(name);
+    emitter.scope.commitDefinitions([name]);
     return {
-      lines: [`${emitter.scope.ident(name)} = ${sp}Function(${JSON.stringify(name)})`],
+      lines: guardedBinding(
+        emitter,
+        [[name, emitter.scope.ident(name)]],
+        [`${emitter.scope.ident(name)} = ${sp}Function(${JSON.stringify(name)})`],
+      ),
       // Zero params: show `f` (the function itself), not `f()`.
       display:
         params.length === 0
@@ -264,7 +204,6 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
           : `${sp}Function(${JSON.stringify(name)})(${params
               .map((p) => `${sp}Symbol(${JSON.stringify(p)})`)
               .join(', ')})`,
-      defines: true,
     };
   }
   if (h === 'Def') {
@@ -273,6 +212,7 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
     const params = checked
       ? checked[2].slice(1)
       : isHead(node[2], 'List') ? node[2].slice(1).filter(isStr) : [];
+    if (!emitter.scope.canDefine([name])) return { lines: [] };
     const before = emitter.scope.errorCount;
     const { body, idents } = emitter.scope.withParameters(params, () =>
       emitter.scope.withBoundOnly(params, () => ({
@@ -280,35 +220,32 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
         idents: params.map((p) => emitter.scope.ident(p)).join(', '),
       })),
     );
-    // A later bare `f` in operand position emits `f(<params>)` — an
-    // unapplied function object raises TypeError as an operand.
+    if (emitter.scope.errorCount > before) return { lines: [] };
+    // Commit signature and return-shape facts only after the body emitted.
+    // Failed definitions must not influence later statements.
     emitter.scope.claimFunction(name, params);
-    // A vector/matrix body means `f(…)` (and `D_x f`, `\D f`) is
-    // matrix-valued — `\times` etc. take the matrix path on it.
     if (
       isHead(node[3], 'List') ||
       isHead(node[3], 'Tuple') ||
       emitter.matrixValued(node[3], true)
     )
       emitter.scope.emit.matrixFns.add(name);
-    if (emitter.scope.errorCount > before) return { lines: [] };
-    emitter.scope.recordDefinition(name);
-    // `f(x) = body` rendered via an undefined function — the def'd python
-    // function would just evaluate back to body. The lambda binds the
-    // param idents to fresh Symbols so the display needs no namespace
-    // entries for the (def-local) parameters.
-    // evaluate=False: Eq(expr, Matrix) collapses to literal False, so a
-    // vector-valued def would display `False` instead of the signature.
+    emitter.scope.commitDefinitions([name]);
+    // Show only the signature. Re-evaluating the body for presentation can
+    // call stateful or numeric-only Python helpers before the user invokes f.
     const display =
       params.length === 0
-        ? `${sp}Eq(${sp}Function(${JSON.stringify(name)})(), ${body}, evaluate=False)`
-        : `(lambda ${idents}: ${sp}Eq(${sp}Function(${JSON.stringify(name)})(${idents}), ${body}, evaluate=False))(${params
+        ? `${sp}Function(${JSON.stringify(name)})()`
+        : `${sp}Function(${JSON.stringify(name)})(${params
             .map((p) => `${sp}Symbol(${JSON.stringify(p)})`)
             .join(', ')})`;
     return {
-      lines: [`def ${emitter.scope.ident(name)}(${idents}):`, `    return ${body}`],
+      lines: guardedBinding(
+        emitter,
+        [[name, emitter.scope.ident(name)]],
+        [`def ${emitter.scope.ident(name)}(${idents}):`, `    return ${body}`],
+      ),
       display,
-      defines: true,
     };
   }
   // `f: x ↦ body` — the colon names the lambda's result; bind it (like
@@ -325,9 +262,11 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
       isStr(typed[2])
     ) {
       const name = typed[2];
+      if (!emitter.scope.canDefine([name])) return { lines: [] };
       const sig = isStr(typed[3]) ? typed[3] : 'x';
       const before = emitter.scope.errorCount;
       const rhs = emitter.emit(['Function', node[1], sig]);
+      if (emitter.scope.errorCount > before) return { lines: [] };
       emitter.scope.claimFunction(name, [sig]);
       if (
         isHead(node[1], 'List') ||
@@ -335,12 +274,14 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
         emitter.matrixValued(node[1], true)
       )
         emitter.scope.emit.matrixFns.add(name);
-      if (emitter.scope.errorCount > before) return { lines: [] };
-      emitter.scope.recordDefinition(name);
+      emitter.scope.commitDefinitions([name]);
       return {
-        lines: [`${emitter.scope.ident(name)} = ${rhs}`],
-        display: assignDisplay(sp, name, rhs),
-        defines: true,
+        lines: guardedBinding(
+          emitter,
+          [[name, emitter.scope.ident(name)]],
+          [`${emitter.scope.ident(name)} = ${rhs}`],
+        ),
+        display: assignDisplay(sp, name, emitter.scope.ident(name)),
       };
     }
   }
@@ -351,9 +292,11 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
     isHead(node[3], 'Function')
   ) {
     const name = node[2];
+    if (!emitter.scope.canDefine([name])) return { lines: [] };
     const before = emitter.scope.errorCount;
     const rhs = emitter.emit(node[3]);
     const colonParams = node[3].slice(2).filter(isStr);
+    if (emitter.scope.errorCount > before) return { lines: [] };
     emitter.scope.claimFunction(name, colonParams);
     if (
       isHead(node[3][1], 'List') ||
@@ -361,12 +304,14 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
       emitter.matrixValued(node[3][1], true)
     )
       emitter.scope.emit.matrixFns.add(name);
-    if (emitter.scope.errorCount > before) return { lines: [] };
-    emitter.scope.recordDefinition(name);
+    emitter.scope.commitDefinitions([name]);
     return {
-      lines: [`${emitter.scope.ident(name)} = ${rhs}`],
-      display: assignDisplay(sp, name, rhs),
-      defines: true,
+      lines: guardedBinding(
+        emitter,
+        [[name, emitter.scope.ident(name)]],
+        [`${emitter.scope.ident(name)} = ${rhs}`],
+      ),
+      display: assignDisplay(sp, name, emitter.scope.ident(name)),
     };
   }
   // `\text{plot} <expr>` — the calculator's worker samples the value's
@@ -566,22 +511,13 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
       icTexts.length === 0 ? '' : `, ics={${icTexts.join(', ')}}`;
     return { lines: [`${sp}${fn}(${eqText}${targetText}${icsText})`] };
   }
-  // `\python{ ... }` — verbatim user source. It execs in the python
-  // target's program or the calculator's shared namespace. When the
-  // last line is an expression, the row displays its value (REPL
-  // lane — `\python{f(9)}` shows 10). Function defs are inputs, not
-  // results: a defs-only source execs silently, and a mixed source
-  // echoes only its non-def statements.
+  // `\python{ ... }` — verbatim user source. Python is never split,
+  // re-evaluated, or given notebook-style trailing-expression semantics.
+  // It executes exactly once and produces no implicit result row.
   if (h === 'PythonSource') {
     const code = isStr(node[1]) ? node[1] : '';
     if (code.trim() === '') return { lines: [] };
-    const trailing = trailingPythonExpr(code);
-    if (trailing !== undefined)
-      return { lines: [code], display: trailing };
-    const rest = pythonSourceSansDefs(code).trim();
-    return rest === ''
-      ? { lines: [code], silent: true }
-      : { lines: [code], display: JSON.stringify(rest) };
+    return { lines: [code], silent: true };
   }
   if (h === 'Block' || h === 'WhereBlock')
     return {

@@ -19,6 +19,10 @@ export class Scope {
   private readonly definitions: Set<string>;
   private readonly statementReferences = new Set<string>();
   readonly bindings = new Map<string, BindingKind>();
+  /** Calculator worksheet programs execute after arbitrary verbatim Python
+   * cells and therefore reuse/check the live globals. Standalone exports do
+   * not have a preceding shared runtime. */
+  readonly sharedRuntime: boolean;
 
   beginStatement(): void {
     this.statementReferences.clear();
@@ -35,13 +39,29 @@ export class Scope {
     this.statementReferences.clear();
   }
 
-  /** Advisory history includes earlier free-symbol uses. References from
-   * the current RHS count only after this statement, so a first a=a+1
-   * assignment doesn't warn about itself. */
-  recordDefinition(name: string): void {
-    if (this.definitions.has(name))
-      this.flag('note', `Warning: ${JSON.stringify(name)} is redefined — the previous definition is replaced.`);
-    this.definitions.add(name);
+  /** Simple math bindings are immutable and source ordered. A name may be
+   * introduced once, before later references; Python cells remain outside
+   * this compiler-owned environment. */
+  canDefine(names: Iterable<string>): boolean {
+    const all = [...names];
+    const counts = new Map<string, number>();
+    for (const name of all) counts.set(name, (counts.get(name) ?? 0) + 1);
+    const rejected = [...new Set(all)].filter(
+      (name) =>
+        (counts.get(name) ?? 0) > 1 ||
+        this.definitions.has(name) ||
+        this.statementReferences.has(name),
+    );
+    if (rejected.length > 0) {
+      for (const name of rejected)
+        this.flag('error', `${JSON.stringify(name)} is already defined — math bindings are immutable`);
+      return false;
+    }
+    return true;
+  }
+
+  commitDefinitions(names: Iterable<string>): void {
+    for (const name of names) this.definitions.add(name);
   }
 
   /** One identifier per raw name, independent of its declaration/value kind. */
@@ -239,8 +259,10 @@ export class Scope {
     plotTarget: 'calc' | 'python' = 'calc',
     pyFns: Map<string, PyFnEntry> = new Map(),
     definitions: Set<string> = new Set(),
+    sharedRuntime = false,
   ) {
     this.definitions = definitions;
+    this.sharedRuntime = sharedRuntime;
     this.qualified = qualified;
     this.plotTarget = plotTarget;
     this.decls = { declared, declaredFns, defined: new Set() };

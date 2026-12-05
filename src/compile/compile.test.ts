@@ -2264,7 +2264,7 @@ describe('worksheet matrix tracking', () => {
     expect(lines).toContain('(B).eigenvals()');
   });
 
-  it('a name rebound to a non-matrix loses its matrix methods', () => {
+  it('a matrix name cannot be rebound to a scalar', () => {
     const out = compileWorksheet(
       cells(
         '\\displaylines{ A = \\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix} \\\\ A = 5 \\\\ \\det(A) }',
@@ -2272,13 +2272,11 @@ describe('worksheet matrix tracking', () => {
       'python',
       { importAll: false },
     );
-    expect(out.cellLines[0]).toContain('A = 5');
-    // `\det A` on the rebound scalar flags an error and drops the row
-    // (Determinant(5) would TypeError in the worker).
-    expect(out.cellLines[0].join('\n')).not.toContain('Determinant');
+    expect(out.cellLines[0]).not.toContain('A = 5');
+    expect(out.cellLines[0].join('\n')).toContain('Determinant(A)');
     expect(
       out.cellIssues[0].some(
-        (i) => i.severity === 'error' && i.message.includes('needs a matrix'),
+        (i) => i.severity === 'error' && i.message.includes('immutable'),
       ),
     ).toBe(true);
   });
@@ -2296,7 +2294,7 @@ describe('matrix-returning functions', () => {
       ),
     );
     expect(out.cells[1].statements[0].code).toBe(
-      'clean_and_simplify(diff(phi(x, y), x).cross(diff(phi(x, y), y)))',
+      '_mc_display_value = clean_and_simplify(diff(phi(x, y), x).cross(diff(phi(x, y), y)))',
     );
   });
 
@@ -2308,9 +2306,9 @@ describe('matrix-returning functions', () => {
       ),
     );
     const stmts = out.cells[1].statements.map((s) => s.code);
-    expect(stmts).toContain('a = diff(phi(x, y), x)');
-    expect(stmts).toContain('b = diff(phi(x, y), y)');
-    expect(stmts[2]).toBe('clean_and_simplify(a.cross(b))');
+    expect(stmts.some((s) => s.includes('\na = diff(phi(x, y), x)\n'))).toBe(true);
+    expect(stmts.some((s) => s.includes('\nb = diff(phi(x, y), y)\n'))).toBe(true);
+    expect(stmts[2]).toBe('_mc_display_value = clean_and_simplify(a.cross(b))');
   });
 
   it('a scalar def makes \times an error, not multiplication', () => {
@@ -2326,7 +2324,7 @@ describe('matrix-returning functions', () => {
     );
   });
 
-  it('rebinding the name to a scalar drops the cross path', () => {
+  it('rejecting a scalar rebind preserves the original vector function', () => {
     const out = compileCellsForCalc(
       cells(
         '\\text{def}\\ \\phi(x,y) = (x,\\ y,\\ x y)',
@@ -2334,10 +2332,8 @@ describe('matrix-returning functions', () => {
         '\\text{D}_{x}\\phi\\ \\times D_{y}\\phi',
       ),
     );
-    expect(out.cells[2].statements[0].code).toBe('');
-    expect(out.cells[2].statements[0].error).toContain(
-      'cross product needs vectors',
-    );
+    expect(out.cells[1].statements[0].error).toContain('immutable');
+    expect(out.cells[2].statements[0].code).toContain('.cross(');
   });
 
   it('\\times on scalars flags instead of multiplying', () => {
@@ -2756,7 +2752,7 @@ describe('worksheet program', () => {
     ]);
   });
 
-  it('a cell using a name defines it even when another cell assigns it', () => {
+  it('a later cell cannot bind a name already used above', () => {
     const cells = [
       { json: parseCellLatex('a + 1') },
       { json: parseCellLatex('a = 2') },
@@ -2767,7 +2763,10 @@ describe('worksheet program', () => {
       'a = sp.Symbol("a")',
       'a + 1',
     ]);
-    expect(out.cellLines[1]).toEqual(['import sympy as sp', 'a = 2']);
+    expect(out.cellLines[1]).toEqual([]);
+    expect(out.cellIssues[1]).toContainEqual(expect.objectContaining({
+      severity: 'error', message: expect.stringContaining('immutable'),
+    }));
   });
 
   it('non-identifier symbol names get sp.Symbol lines', () => {
@@ -2996,22 +2995,19 @@ describe('\\python{...} source blocks', () => {
     expect(out.issues).toEqual([]);
   });
 
-  it('compileCellForCalc execs the source and echoes it as the row', () => {
+  it('compileCellForCalc executes source once and produces no implicit row', () => {
     const out = compileCellForCalc({
       json: parseCellLatex('\\python{x = 1\ny = x + 1}'),
     });
     expect(out.statements).toEqual([
       {
         code: 'x = 1\ny = x + 1',
-        // a statement-ending body — the row shows the code that ran
-        display: `clean_and_simplify(${JSON.stringify('x = 1\ny = x + 1')})`,
+        silent: true,
       },
     ]);
   });
 
-  it('a trailing expression displays its value, not the source', () => {
-    // REPL lane — the body's last expression evals in the exec'd
-    // namespace: a def above makes f(9) answer 10.
+  it('a trailing expression stays verbatim and is not implicitly evaluated', () => {
     const out = compileCellForCalc({
       json: parseCellLatex(
         '\\python{def f(x):\n    return x + 1\nf(9)}',
@@ -3020,27 +3016,25 @@ describe('\\python{...} source blocks', () => {
     expect(out.statements).toEqual([
       {
         code: 'def f(x):\n    return x + 1\nf(9)',
-        display: 'clean_and_simplify(f(9))',
+        silent: true,
       },
     ]);
   });
 
-  it('an expression after statements displays its value', () => {
+  it('an expression after statements has no notebook-style display semantics', () => {
     const out = compileCellForCalc({
       json: parseCellLatex('\\python{x = 3\nx * 2}'),
     });
-    expect(out.statements[0].display).toBe('clean_and_simplify(x * 2)');
+    expect(out.statements[0]).toEqual({ code: 'x = 3\nx * 2', silent: true });
   });
 
-  it('statement-ending bodies still echo the source', () => {
+  it('statement-ending bodies remain verbatim and silent', () => {
     // keyword-ending, assignment-ending, and suite-member endings
     for (const body of ['x = 1\ny = 2', 'if True:\n    y = 1']) {
       const out = compileCellForCalc({
         json: parseCellLatex(`\\python{${body}}`),
       });
-      expect(out.statements[0].display).toBe(
-        `clean_and_simplify(${JSON.stringify(body)})`,
-      );
+      expect(out.statements[0]).toEqual({ code: body, silent: true });
     }
   });
 
@@ -3059,7 +3053,7 @@ describe('\\python{...} source blocks', () => {
     }
   });
 
-  it('a mixed source echoes only its non-def statements', () => {
+  it('a mixed source is not split into definition and display programs', () => {
     const body = 'import math\ndef f(x):\n    return math.floor(x)';
     const out = compileCellForCalc({
       json: parseCellLatex(`\\python{${body}}`),
@@ -3067,7 +3061,7 @@ describe('\\python{...} source blocks', () => {
     expect(out.statements).toEqual([
       {
         code: body,
-        display: `clean_and_simplify(${JSON.stringify('import math')})`,
+        silent: true,
       },
     ]);
   });

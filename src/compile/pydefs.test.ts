@@ -72,7 +72,7 @@ describe('collectPyFns', () => {
       { importAll: false },
     );
     expect(out.cells[1].statements[0].code).toBe(
-      'clean_and_simplify(f(a, b))',
+      '_mc_display_value = clean_and_simplify(f(a, b))',
     );
   });
 });
@@ -103,7 +103,7 @@ describe('python-def calls in math cells', () => {
       { importAll: false },
     );
     const call = out.cells[1].statements[0];
-    expect(call.code).toBe('clean_and_simplify(relu(3))');
+    expect(call.code).toBe('_mc_display_value = clean_and_simplify(relu(3))');
     expect(out.cells[1].issues).toEqual([]);
   });
 
@@ -121,7 +121,7 @@ describe('python-def calls in math cells', () => {
       },
     );
     expect(out.cells[0].statements[0].code).toBe(
-      'clean_and_simplify(relu(3))',
+      '_mc_display_value = clean_and_simplify(relu(3))',
     );
     expect(
       out.cells[0].issues.some((i) => i.message.includes('python cell 2')),
@@ -137,7 +137,7 @@ describe('python-def calls in math cells', () => {
       { importAll: false },
     );
     expect(out.cells[1].statements[0].code).toBe(
-      'clean_and_simplify(my_func(x))',
+      '_mc_display_value = clean_and_simplify(my_func(x))',
     );
   });
 
@@ -155,7 +155,7 @@ describe('python-def calls in math cells', () => {
       { importAll: false },
     );
     expect(out.cells[1].statements[0].code).toBe(
-      'clean_and_simplify(addonetomatrix(sp.Matrix([[1, 2], [2, 3]])))',
+      '_mc_display_value = clean_and_simplify(addonetomatrix(sp.Matrix([[1, 2], [2, 3]])))',
     );
   });
 
@@ -173,10 +173,10 @@ describe('python-def calls in math cells', () => {
       { importAll: false },
     );
     expect(out.cells[1].statements.map((s) => s.code)).toEqual([
-      'clean_and_simplify(addonetomatrix(sp.eye(1)))',
-      'clean_and_simplify(addonetomatrix(sp.Matrix([[1, 2], [2, 3]])))',
+      '_mc_display_value = clean_and_simplify(addonetomatrix(sp.eye(1)))',
+      '_mc_display_value = clean_and_simplify(addonetomatrix(sp.Matrix([[1, 2], [2, 3]])))',
       // …and a bare py-def operand emits the callable itself.
-      'clean_and_simplify(2 * addonetomatrix)',
+      '_mc_display_value = clean_and_simplify(2 * addonetomatrix)',
     ]);
   });
 
@@ -185,11 +185,36 @@ describe('python-def calls in math cells', () => {
       importAll: false,
     });
     expect(out.cells[0].defs).toEqual([
-      'x = sp.Symbol("x")',
-      'relu = sp.Function("relu")',
+      'x = globals().setdefault("x", sp.Symbol("x"))',
+      'relu = globals().setdefault("relu", sp.Function("relu"))',
     ]);
     expect(
       out.cells[0].issues.some((i) => i.message.includes('unknown head')),
     ).toBe(true);
+  });
+
+  it('ignores nested, conditional, and string-contained fake globals', () => {
+    for (const code of [
+      'if False:\n    def ghost(x): return x+1',
+      'def outer():\n    def ghost(x): return x+1\n    return ghost',
+      'text = """\ndef ghost(x): return x+1\n"""',
+    ]) {
+      const out = compileCellsForCalc([
+        py(code),
+        math('\\mathrm{ghost}(2)'),
+      ], { importAll: false });
+      expect(out.cells[1].defs).toContain(
+        'ghost = globals().setdefault("ghost", sp.Function("ghost"))',
+      );
+    }
+  });
+
+  it('recognizes top-level Unicode and continued function definitions', () => {
+    const out = compileCellsForCalc([
+      py('def α(x): return x+1\n\ndef \\\ncontinued(x): return x+2'),
+      math('\\mathrm{α}(2)+\\mathrm{continued}(2)'),
+    ], { importAll: false });
+    expect(out.cells[1].statements[0].code).toContain('α(2)');
+    expect(out.cells[1].statements[0].code).toContain('continued(2)');
   });
 });

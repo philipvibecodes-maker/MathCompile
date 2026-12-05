@@ -252,7 +252,7 @@ test('Python output spells sign subscripts as readable identifiers', async () =>
   await expect(output).toContainText('x_minus_ - x_plus_');
 });
 
-test('Python output warns when another cell redefines a variable', async () => {
+test('Python output rejects a second math binding', async () => {
   await cell(page, 0).evaluate((el) => {
     (el as { value: string }).value = 'a=2';
   });
@@ -262,8 +262,8 @@ test('Python output warns when another cell redefines a variable', async () => {
   });
   await setTarget(page, 'python');
   const row = page.locator('.expr-row').nth(1);
-  await expect(row.locator('.cell-python')).toContainText('a = 3');
-  await expect(row.locator('.cell-issues')).toContainText('Warning: "a" is redefined');
+  await expect(row.locator('.cell-python')).not.toContainText('a = 3');
+  await expect(row.locator('.cell-issues')).toContainText('math bindings are immutable');
 });
 
 // \antid is an insertion alias for a boundless indefinite ∫ — the latex

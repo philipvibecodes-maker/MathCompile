@@ -110,10 +110,11 @@ function cellBody(ir: MathJson, scope: Scope): CellBody {
   scope.markDefinedAll(newNames);
 
   const defs: string[] = [];
-  // `simple` names are already valid identifiers — they go in one grouped
-  // `sp.symbols('a b')` call whose string must not contain quotes or
-  // punctuation. Anything needing mangling (a_0', {abc}, ? names) gets an
-  // individual `sp.Symbol("raw name")` def where JSON quoting is safe.
+  const sharedRuntime = scope.sharedRuntime;
+  // Reuse existing verbatim-Python bindings instead of overwriting them.
+  // The generated program is the authoritative namespace boundary:
+  // `setdefault` preserves an earlier scalar/matrix/set/function while still
+  // creating a SymPy name when the worksheet has not bound one.
   const simple = newSyms.filter(
     ([raw, ident]) =>
       raw === ident &&
@@ -128,29 +129,45 @@ function cellBody(ir: MathJson, scope: Scope): CellBody {
       scope.kinds.matrixDims.has(raw) ||
       CE_DISPLAY_NAMES[raw] !== undefined,
   );
-  if (simple.length === 1)
+  if (sharedRuntime) {
+    for (const [raw, ident] of simple)
+      defs.push(
+        `${ident} = globals().setdefault(${JSON.stringify(ident)}, ${sp}Symbol(${JSON.stringify(raw)}))`,
+      );
+  } else if (simple.length === 1) {
     defs.push(`${simple[0][1]} = ${sp}Symbol(${JSON.stringify(simple[0][0])})`);
-  else if (simple.length > 1)
+  } else if (simple.length > 1) {
     defs.push(
       `${simple.map(([, ident]) => ident).join(', ')} = ${sp}symbols('${simple.map(([raw]) => raw).join(' ')}')`,
     );
+  }
   for (const [raw, ident] of fancy) {
     const dim = scope.kinds.matrixDims.get(raw);
     const kw = scope.kinds.assumptions.get(raw);
     if (dim)
       defs.push(
-        `${ident} = ${sp}MatrixSymbol(${JSON.stringify(raw)}, ${dim[0]}, ${dim[1]})`,
+        sharedRuntime
+          ? `${ident} = globals().setdefault(${JSON.stringify(ident)}, ${sp}MatrixSymbol(${JSON.stringify(raw)}, ${dim[0]}, ${dim[1]}))`
+          : `${ident} = ${sp}MatrixSymbol(${JSON.stringify(raw)}, ${dim[0]}, ${dim[1]})`,
       );
     else
       defs.push(
-        `${ident} = ${sp}Symbol(${JSON.stringify(CE_DISPLAY_NAMES[raw] ?? raw)}${kw?.size ? `, ${[...kw].join(', ')}` : ''})`,
+        sharedRuntime
+          ? `${ident} = globals().setdefault(${JSON.stringify(ident)}, ${sp}Symbol(${JSON.stringify(CE_DISPLAY_NAMES[raw] ?? raw)}${kw?.size ? `, ${[...kw].join(', ')}` : ''}))`
+          : `${ident} = ${sp}Symbol(${JSON.stringify(CE_DISPLAY_NAMES[raw] ?? raw)}${kw?.size ? `, ${[...kw].join(', ')}` : ''})`,
       );
   }
   for (const [raw, ident] of newFns)
-    defs.push(`${ident} = ${sp}Function(${JSON.stringify(raw)})`);
+    defs.push(
+      sharedRuntime
+        ? `${ident} = globals().setdefault(${JSON.stringify(ident)}, ${sp}Function(${JSON.stringify(raw)}))`
+        : `${ident} = ${sp}Function(${JSON.stringify(raw)})`,
+    );
   for (const [raw, ident] of newMats)
     defs.push(
-      `${ident} = ${sp}MatrixSymbol(${JSON.stringify(raw)}, ${sp}Symbol("n", integer=True, positive=True), ${sp}Symbol("n", integer=True, positive=True))`,
+      sharedRuntime
+        ? `${ident} = globals().setdefault(${JSON.stringify(ident)}, ${sp}MatrixSymbol(${JSON.stringify(raw)}, ${sp}Symbol("n", integer=True, positive=True), ${sp}Symbol("n", integer=True, positive=True)))`
+        : `${ident} = ${sp}MatrixSymbol(${JSON.stringify(raw)}, ${sp}Symbol("n", integer=True, positive=True), ${sp}Symbol("n", integer=True, positive=True))`,
     );
 
   return { defs, parts, newNames };
@@ -240,6 +257,8 @@ function seedDepVarArgs(ir: MathJson, scope: Scope): void {
 
 const calcEval = (expr: string): string =>
   `clean_and_simplify(${expr})`;
+const calcCapture = (expr: string): string =>
+  `_mc_display_value = ${expr}`;
 
 // Compile one cell's normalized IR inside `scope`, which the caller may
 // share with earlier cells — the scope's defined/symbols/functions/declared
@@ -292,17 +311,17 @@ export function compileCellInScope(
         // Plot statements produce a sampled-data row, not a value —
         // clean_and_simplify would only add noise (and can't simplify
         // the marker dict anyway).
-        out.plot
+        out.silent
           ? out.lines.join('\n')
+          : out.plot
+          ? calcCapture(out.lines.join('\n'))
           : out.calcLines !== undefined
-            ? out.calcLines.join('\n')
+            ? calcCapture(out.calcLines.join('\n'))
             : out.display === undefined && !out.silent && out.lines.length === 1
-              ? calcEval(out.lines[0])
-              : out.lines.join('\n'),
-      display: out.display === undefined ? undefined : calcEval(out.display),
-      defines: out.defines,
-      silent: out.silent,
-      error,
+              ? calcCapture(calcEval(out.lines[0]))
+              : [out.lines.join('\n'), ...(out.display === undefined ? [] : [calcCapture(calcEval(out.display))])].join('\n'),
+      ...(out.silent ? { silent: true } : {}),
+      ...(error !== undefined ? { error } : {}),
       // Line anchors only matter where an error points back at input.
       ...(error !== undefined ? { line } : {}),
     }));

@@ -129,7 +129,7 @@ export function compileWorksheet(
       message: `cell ${n.cell + 1}: ${n.message}`,
     });
   }
-  // Advisory definition history spans the worksheet, while each exported
+  // Immutable definition history spans the worksheet, while each exported
   // cell still gets independent execution/type/name-allocation state.
   const definitions = new Set<string>();
   const cellBodies = perCell.map((r, i) => {
@@ -236,6 +236,8 @@ export function compileCellsForCalc(
     0,
     'calc',
     pyRegistry.fns,
+    new Set<string>(),
+    true,
   );
   return {
     // The CALC_RUNTIME_PY block defines the mc_* helpers the statements

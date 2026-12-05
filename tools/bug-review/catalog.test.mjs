@@ -7,8 +7,11 @@ const root = new URL('../../', import.meta.url);
 
 test('the unresolved catalog retains full reproduction details and exact source lines', async () => {
   const catalog = await readCatalog(root);
-  assert.deepEqual(Object.fromEntries(['UI','CG','RENDER','PLOT'].map(area => [area,catalog.filter(f=>f.area===area).length])), {UI:34,CG:36,RENDER:36,PLOT:18});
-  assert.deepEqual([...FIXED_FINDINGS], ['CG-02', 'CG-16', 'CG-21']);
+  assert.deepEqual(Object.fromEntries(['UI','CG','RENDER','PLOT'].map(area => [area,catalog.filter(f=>f.area===area).length])), {UI:33,CG:32,RENDER:32,PLOT:18});
+  assert.deepEqual([...FIXED_FINDINGS], [
+    'CG-02', 'CG-08', 'CG-09', 'CG-11', 'CG-16', 'CG-21', 'CG-38',
+    'RENDER-02', 'RENDER-07', 'RENDER-13', 'RENDER-16', 'UI-16',
+  ]);
   assert.ok([...FIXED_FINDINGS].every(id => !catalog.some(f => f.id === id)));
   assert.match(catalog.find(f=>f.id==='CG-06').markdown, /1-\(2\+2\)/);
   assert.match(catalog.find(f=>f.id==='CG-01').markdown, /Further CG-01/);

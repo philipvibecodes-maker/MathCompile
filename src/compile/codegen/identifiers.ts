@@ -12,7 +12,7 @@ const PY_KEYWORDS = new Set([
 // User names must not overwrite names used by generated expressions or by
 // the unqualified calculator runtime. Keep builtin targets out of pyIdent().
 const RESERVED_IDENTS = new Set([
-  'sp', '_mc_plot', 'clean_and_simplify', 'N', 'plot_vector_field',
+  'sp', '_mc_plot', '_mc_display_value', 'clean_and_simplify', 'N', 'plot_vector_field',
   ...SP_BUILTIN_CALL,
   // Structural emitters (notation-driven targets are added below).
   'Abs', 'Adjoint', 'And', 'Complement', 'ConditionSet', 'Contains',

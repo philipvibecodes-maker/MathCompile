@@ -24,7 +24,9 @@ const isStoredCell = (c: unknown): c is StoredCell =>
   c !== null &&
   typeof (c as StoredCell).id === 'number' &&
   typeof (c as StoredCell).latex === 'string' &&
-  ((c as StoredCell).kind === undefined || (c as StoredCell).kind === 'python');
+  ((c as StoredCell).kind === undefined ||
+    (c as StoredCell).kind === 'python' ||
+    (c as StoredCell).kind === 'markdown');
 
 export function parseWorksheetFile(text: string): WorksheetFile | null {
   let parsed: unknown;

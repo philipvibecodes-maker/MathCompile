@@ -1,0 +1,18 @@
+{
+  "name": "mathcompile-markdown-comparison",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "setup": "git clone https://github.com/magarcia/silkdown.git node_modules/silkdown-source && git -C node_modules/silkdown-source checkout 2b7a2b4ad5e7b54a9584c52e2ebf9cb4c0ac6ee9",
+    "dev": "vite --host 127.0.0.1 --port 5577 --strictPort"
+  },
+  "dependencies": {
+    "@codemirror/language-data": "^6.5.0",
+    "@vemonet/typodown": "^0.0.5",
+    "codemirror": "^6.0.0",
+    "codemirror-live-markdown": "0.5.1-alpha.1",
+    "highlight.js": "^11.12.0",
+    "katex": "^0.19.1",
+    "vite": "^8.3.1"
+  }
+}

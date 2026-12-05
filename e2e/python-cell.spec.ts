@@ -177,6 +177,96 @@ test('python cells evaluate in the calculator — defs stay silent, notes surfac
     'different # @latex name',
   );
   await expect(row.locator('.calc-result')).toHaveCount(0);
+
+  // Silent cells still expose their exact executable source.
+  await row.getByLabel('Show generating code').check();
+  await expect(row.locator('.calc-code')).toContainText('def goo(x)');
+  await expect(row.locator('.calc-code')).toContainText('return x + 2');
+});
+
+test('python values remain live for later math and cannot be overwritten', async () => {
+  test.setTimeout(120_000);
+  await addPythonCell(page);
+  await typePython(page, 'a = 2\nA = eye(2)\ni = 3\ne = 4\nb = 6');
+  await page.keyboard.press('Shift+Enter');
+  await cell(page, 1).evaluate((el) => {
+    (el as unknown as { value: string }).value =
+      '\\displaylines{a+1\\\\ \\det A\\\\ i+e\\\\ b=5}';
+  });
+  await setTarget(page, 'calculator');
+
+  const output = page.locator('.expr-row').nth(2);
+  const rows = output.locator('.calc-row');
+  await expect(rows).toHaveCount(4, { timeout: 90_000 });
+  await expect(rows.nth(0)).toContainText('3');
+  await expect(rows.nth(1)).toContainText('1');
+  await expect(rows.nth(2)).toContainText('7');
+  await expect(output.locator('.calc-issues')).toContainText(
+    'math binding is immutable: b',
+  );
+});
+
+test('Python stdout is replaced on edit and survives a subsequent error', async () => {
+  test.setTimeout(120_000);
+  await addPythonCell(page);
+  await pyInput(page).fill('print("<b>first</b>")\n42');
+  await setTarget(page, 'calculator');
+  const output = page.locator('.expr-row').nth(1).locator('.calc-output');
+  const stdout = output.locator('.calc-stdout');
+  await expect(stdout).toHaveJSProperty('textContent', '<b>first</b>\n', { timeout: 90_000 });
+  await expect(output.locator('.calc-row')).toHaveCount(1);
+
+  await pyInput(page).fill('print("second")\nprint("third")\nraise ValueError("stopped")');
+  await expect(output.getByRole('status')).toHaveText('Updating…');
+  await expect(stdout).toHaveJSProperty('textContent', 'second\nthird\n');
+  await expect(output.locator('.issue-error')).toContainText('stopped');
+  await expect(output.getByRole('status')).toHaveCount(0);
+
+  await pyInput(page).fill('42');
+  await expect(stdout).toHaveCount(0);
+  await expect(output.locator('.calc-row')).toHaveCount(0);
+});
+
+test('editing Python refreshes downstream math and marks its old result', async () => {
+  test.setTimeout(120_000);
+  await addPythonCell(page);
+  await typePython(page, 'a = 2');
+  await page.keyboard.press('Shift+Enter');
+  await cell(page, 1).pressSequentially('a+1');
+  await setTarget(page, 'calculator');
+
+  const output = page.locator('.expr-row').nth(2);
+  const result = output.locator('.calc-math .mq-root-block');
+  const updating = output.getByRole('status').filter({ hasText: 'Updating…' });
+  await expect(output.locator('.calc-rows')).not.toHaveClass(/pending/, { timeout: 90_000 });
+  await expect(result).toHaveText('3', { timeout: 90_000 });
+
+  await pyInput(page).fill('a = 5');
+  await expect(updating).toBeVisible();
+  await expect(result).toHaveText('3');
+  await expect(result).toHaveText('6');
+  await expect(updating).toHaveCount(0);
+});
+
+test('displaying a math function definition does not execute its body', async () => {
+  test.setTimeout(120_000);
+  await addPythonCell(page);
+  await typePython(
+    page,
+    'c = 0\ndef helper(x):\n    global c\n    c += 1\n    return x + 1',
+  );
+  await page.keyboard.press('Shift+Enter');
+  await cell(page, 1).evaluate((el) => {
+    (el as unknown as { value: string }).value =
+      '\\displaylines{\\text{def} f(x)=\\mathrm{helper}(x)\\\\ c\\\\ f(2)\\\\ c}';
+  });
+  await setTarget(page, 'calculator');
+
+  const rows = page.locator('.expr-row').nth(2).locator('.calc-row');
+  await expect(rows).toHaveCount(4, { timeout: 90_000 });
+  await expect(rows.nth(1)).toContainText('0');
+  await expect(rows.nth(2)).toContainText('3');
+  await expect(rows.nth(3)).toContainText('1');
 });
 
 test('a call above its python def flags the ordering note', async () => {

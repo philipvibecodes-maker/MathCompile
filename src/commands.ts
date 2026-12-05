@@ -55,6 +55,12 @@ export const buildCommands = (store: AppStore): Command[] => {
       run: () => store.addPythonCell(focusId),
     },
     {
+      id: 'insert-markdown',
+      title: 'Insert Markdown cell below',
+      keywords: 'text prose documentation notes heading',
+      run: () => store.addMarkdownCell(focusId),
+    },
+    {
       id: 'copy-agent-prompt',
       title: 'Copy agent prompt for custom functions',
       keywords:
@@ -75,8 +81,15 @@ export const buildCommands = (store: AppStore): Command[] => {
       title: 'Convert cell to math',
       keywords: 'latex expression formula',
       hint: 'Alt+M',
-      current: store.cells.find((c) => c.id === focusId)?.kind !== 'python',
+      current: store.cells.find((c) => c.id === focusId)?.kind === 'math',
       run: () => store.setCellKind(focusId, 'math'),
+    },
+    {
+      id: 'to-markdown',
+      title: 'Convert cell to Markdown',
+      keywords: 'text prose documentation notes heading',
+      current: store.cells.find((c) => c.id === focusId)?.kind === 'markdown',
+      run: () => store.setCellKind(focusId, 'markdown'),
     },
     {
       id: 'duplicate',
@@ -154,13 +167,6 @@ export const buildCommands = (store: AppStore): Command[] => {
       keywords: 'settings sympy import star codegen qualified',
       current: store.importAll,
       run: () => (store.importAll = !store.importAll),
-    },
-    {
-      id: 'settings-plumbing',
-      title: 'Settings: display plumbing',
-      keywords: 'settings calculator generated code plumbing',
-      current: store.showPlumbing,
-      run: () => (store.showPlumbing = !store.showPlumbing),
     },
     {
       id: 'settings-pair-interval',

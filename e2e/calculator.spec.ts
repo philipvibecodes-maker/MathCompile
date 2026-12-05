@@ -236,6 +236,30 @@ test('a failing statement reports the error in the input column', async () => {
   await expect(page.locator('.cell-output .calc-issues')).toHaveCount(0);
 });
 
+test('a short answer and an error reserve the same output height', async () => {
+  test.setTimeout(120_000);
+  await setTarget('calculator');
+  const mf = cell(0);
+  const output = page.locator('.calc-output').first();
+  const enter = (latex: string) =>
+    mf.evaluate((el, value) => { (el as { value: string }).value = value; }, latex);
+  const height = () => output.evaluate((el) => el.getBoundingClientRect().height);
+
+  await enter('2+2');
+  await expect(page.locator('.engine-chip')).toContainText('SymPy ready', { timeout: 90_000 });
+  await expect(output.locator('.calc-math .mq-root-block')).toHaveText('4');
+  await expect(output.locator('.calc-rows')).not.toHaveClass(/pending/);
+  const answerHeight = await height();
+
+  await enter('\\int I_2 dx');
+  await expect(output.locator('.issue-error')).toBeVisible();
+  expect(await height()).toBe(answerHeight);
+
+  await enter('2+2');
+  await expect(output.locator('.calc-math .mq-root-block')).toHaveText('4');
+  expect(await height()).toBe(answerHeight);
+});
+
 test('indefinite integral shows the constant of integration last', async () => {
   await setTarget('calculator');
 
@@ -322,14 +346,13 @@ test('show generating code toggle reveals the cell program in one block', async 
   await expect(toggle).toBeVisible();
   await toggle.check();
 
-  // One consolidated block at the end of the cell: the emitted program —
-  // symbol decl then the bare expression. The `e = ...` display plumbing
-  // sits behind the settings menu's checkbox.
+  // One consolidated block at the end of the cell: exactly the emitted
+  // program, including its visible result-capture assignment.
   const code = output0.locator('.calc-code');
   await expect(code).toHaveCount(1);
   await expect(code).toContainText('Symbol("x")');
   await expect(code).toContainText('x + 1');
-  await expect(code).not.toContainText('e = ');
+  await expect(code).toContainText('_mc_display_value = clean_and_simplify(');
   await expect(code.locator('.tok-call').first()).toBeAttached();
   await expect(code.locator('.tok-str').first()).toBeAttached();
   // The block sits after every result row.
@@ -337,17 +360,6 @@ test('show generating code toggle reveals the cell program in one block', async 
     code.locator('xpath=preceding-sibling::*').last(),
   ).toHaveClass(/calc-row/);
 
-  await page.locator('.settings-btn').click();
-  await page
-    .locator('.settings-menu')
-    .getByLabel('display plumbing')
-    .check();
-  await expect(code).toContainText('e = clean_and_simplify(');
-  await page
-    .locator('.settings-menu')
-    .getByLabel('display plumbing')
-    .uncheck();
-  await page.locator('.settings-backdrop').click();
 
   // A second cell's output is unaffected — the toggle is per cell.
   await page.locator('.add-expr').click();

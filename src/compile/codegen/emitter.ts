@@ -247,7 +247,9 @@ export class Emitter {
     ) {
       return this.scope.emit.lambdaBound.has(name)
         ? this.scope.allocate(this.scope.emit.symbols, name, 'symbol')
-        : `${this.sp}I`;
+        : this.scope.sharedRuntime
+          ? `globals().get("i", ${this.sp}I)`
+          : `${this.sp}I`;
     }
     this.scope.noteReference(name);
     if (this.scope.emit.bound.has(name)) return this.scope.ident(name);
@@ -818,7 +820,13 @@ export class Emitter {
       if (node === 'NegativeNumbers')
         return [`${this.sp}Interval.open(-${this.sp}oo, 0)`, PREC_ATOM];
       const c = CONSTANTS[node];
-      if (c) return [this.constName(c), PREC_ATOM];
+      if (c) {
+        if (this.scope.sharedRuntime && node === 'ExponentialE')
+          return [`globals().get("e", ${this.constName(c)})`, PREC_ATOM];
+        if (this.scope.sharedRuntime && node === 'ImaginaryUnit')
+          return [`globals().get("i", ${this.constName(c)})`, PREC_ATOM];
+        return [this.constName(c), PREC_ATOM];
+      }
       // \mathbb{R}^+ / \mathbb{R}^- / \mathbb{R}_+ / \mathbb{R}_- — CE
       // emits these as leaf symbol names; bare symbols named
       // "PositiveNumbers" are meaningless, so emit the interval set.

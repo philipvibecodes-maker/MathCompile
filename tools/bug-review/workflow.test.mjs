@@ -23,8 +23,11 @@ test('review workflow loads mixed worksheets, captures observations, saves and r
     await new Promise(resolve=>setTimeout(resolve,100));
   }
   const catalog = await (await fetch(`${base}/__bug-review/catalog`)).json();
-  assert.equal(catalog.findings.length,124);
-  assert.ok(['CG-02','CG-16','CG-21'].every(id => !catalog.findings.some(f => f.id === id)));
+  assert.equal(catalog.findings.length,115);
+  assert.ok([
+    'CG-02','CG-08','CG-09','CG-11','CG-16','CG-21','CG-38',
+    'RENDER-02','RENDER-07','RENDER-13','RENDER-16','UI-16',
+  ].every(id => !catalog.findings.some(f => f.id === id)));
   const landing = await fetch(base, { redirect: 'manual' });
   assert.equal(landing.status, 302);
   assert.equal(landing.headers.get('location'), '/tools/bug-review/');
@@ -84,12 +87,16 @@ test('review workflow loads mixed worksheets, captures observations, saves and r
   await page.locator('#findings button[aria-current="true"] small').filter({hasText:/^low ·/}).waitFor();
   await page.frameLocator('#app').locator('math-field').first().waitFor();
   await page.locator('#search').click();
-  await page.locator('#search').fill('CG-11');
-  await page.locator('#findings button').filter({hasText:'CG-11 ·'}).click();
+  await page.locator('#search').fill('CG-18');
+  await page.locator('#findings button').filter({hasText:'CG-18 ·'}).click();
   await page.locator('#target').selectOption('latex');
   await page.locator('#load').click();
-  await page.locator('#run-state').filter({hasText:'Setup loaded for CG-11'}).waitFor();
-  assert.deepEqual(await page.evaluate(()=>document.querySelector('#app').contentWindow.__mc.store.cells.map(c=>({kind:c.kind,latex:c.latex}))),[{kind:'python',latex:'a=2'},{kind:'math',latex:'a+1'}]);
+  await page.locator('#run-state').filter({hasText:'Setup loaded for CG-18'}).waitFor();
+  assert.deepEqual(await page.evaluate(()=>document.querySelector('#app').contentWindow.__mc.store.cells.map(c=>({kind:c.kind,latex:c.latex}))),[
+    {kind:'python',latex:'def helper(x): return x+1'},
+    {kind:'python',latex:'def outer(x): return 2*helper(x)'},
+    {kind:'math',latex:'\\mathrm{outer}(3)'},
+  ]);
   // Invalid import must leave the saved decisions untouched.
   await page.locator('#import').setInputFiles({name:'invalid.json',mimeType:'application/json',buffer:Buffer.from('{"version":1,"findings":{"FAKE":{}}}')});
   await page.locator('#save-state').filter({hasText:'Import failed'}).waitFor();

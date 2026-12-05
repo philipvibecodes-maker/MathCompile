@@ -8,19 +8,13 @@ export interface StatementOut {
    * worker so the row displays `x = a1, a2, …`. Emitted verbatim (no
    * calcEval wrap) since the pipeline call is part of the line. */
   calcLines?: string[];
-  /** Expression to eval for the statement's displayed value — set only
-   * for non-expression statements (Assign/Def), whose `lines` exec first
-   * and this evals for the row (e.g. `a = 5` shows `a = 5`). Undefined
-   * means the emitted code itself is the display expression. */
+  /** Display expression assembled into the same visible executable
+   * statement as `lines`; this is compiler-internal metadata only. */
   display?: string;
-  /** The statement binds a name (Assign/Def/Declare) — its `display`
-   * echoes the definition itself, so the shown program drops its
-   * `e = …` capture line even in the plumbing view. */
-  defines?: boolean;
   /** The statement produces a plot, not a value — the calc path must not
    * wrap its line in clean_and_simplify (the row carries sampled data). */
   plot?: boolean;
-  /** Execs for side effects only (a defs-only PythonSource) — the
+  /** Execs for side effects only (a verbatim PythonSource) — the
    * calculator runs it but produces no result row. */
   silent?: boolean;
 }
@@ -64,17 +58,11 @@ export interface CompileOptions extends NormalizeOptions {
 
 
 export interface CalcStatement {
-  /** Python source for the statement: exec'd (Assign/Def) or eval'd
-   * (expression) by the calculator worker. */
+  /** Literal Python source executed by the calculator worker. Result-producing
+   * math statements visibly assign `_mc_display_value`; Python source is
+   * executed verbatim with `silent` and has no implicit result semantics. */
   code: string;
-  /** When set, `code` execs first, then this evals for the row's value.
-   * Absent = `code` evals directly for the row. */
-  display?: string;
-  /** The statement binds a name (assign/def/declare) — the shown
-   * program never inlines its `e = <display>` capture line, even in
-   * the plumbing view (the display just echoes the definition). */
-  defines?: boolean;
-  /** Execs for side effects only (a defs-only python source) — the
+  /** Execs for side effects only (verbatim Python source) — the
    * worker binds the names and returns a marker row the client drops,
    * so no result row shows. */
   silent?: boolean;

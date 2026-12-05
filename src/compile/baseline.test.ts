@@ -3,8 +3,6 @@ import compact from './fixtures/compiler-baseline.json';
 import { parseCellLatex, type MathJson } from './ir';
 import {
   compileWorksheet,
-  compileCellsForCalc,
-  compileCellForCalc,
   type CompileOptions,
 } from './codegen';
 
@@ -43,13 +41,15 @@ describe('compiler output baseline (eb8cdc2)', () => {
       for (const variant of fixture.variants) {
         const options = variant.options;
         // JSON omits undefined optional properties, as the capture did.
+        // The calculator baseline intentionally changed when result capture
+        // became visible executable code and math bindings became immutable.
+        // Keep the historical parser + standalone Python contract pinned here;
+        // calculator programs are covered by calculator.test.ts.
         const actual = JSON.parse(JSON.stringify({
           options,
           python: compileWorksheet(cells, 'python', options),
-          calc: compileCellsForCalc(cells, options),
-          single: cells.map((cell) => compileCellForCalc(cell, options)),
         }));
-        expect(actual).toEqual(variant);
+        expect(actual).toEqual({ options: variant.options, python: variant.python });
       }
     });
   }

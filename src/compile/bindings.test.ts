@@ -7,68 +7,54 @@ import { pyIdent, pythonName } from './codegen/identifiers';
 const inputs = (sources: string[]) => sources.map((latex) => ({ json: parseCellLatex(latex) }));
 const scope = () => new Scope(false, new Set(), new Set(), new Set(), [], [], 0);
 
-describe('redefinition warnings', () => {
-  const warning = 'Warning: "a" is redefined — the previous definition is replaced.';
+describe('immutable math bindings', () => {
+  const immutable = (name: string) =>
+    `${JSON.stringify(name)} is already defined — math bindings are immutable`;
+
   for (const importAll of [true, false]) {
-    it(`warns at the replacing line without dropping code (importAll=${importAll})`, () => {
-      const cells = inputs(['\\displaylines{a=2\\\\ a=3\\\\ a}']);
-      const calc = compileCellsForCalc(cells, { importAll });
-      expect(calc.cells[0].issues).toEqual([{ severity: 'note', message: warning, line: 1 }]);
-      expect(calc.cells[0].statements[1].code).toBe('a = 3');
-      const python = compileWorksheet(cells, 'python', { importAll });
-      expect(python.ok).toBe(true);
-      expect(python.cellIssues[0]).toEqual([{ severity: 'note', message: warning }]);
-      expect(python.cellLines[0]).toContain('a = 3');
+    it(`rejects reassignment in one cell (importAll=${importAll})`, () => {
+      const calc = compileCellsForCalc(inputs(['\\displaylines{a=2\\\\ a=3\\\\ a}']), { importAll });
+      expect(calc.cells[0].statements[1]).toMatchObject({
+        code: '', error: immutable('a'), line: 1,
+      });
+      expect(calc.cells[0].statements.at(-1)!.code).toContain('clean_and_simplify(a)');
+      const python = compileWorksheet(inputs(['\\displaylines{a=2\\\\ a=3}']), 'python', { importAll });
+      expect(python.ok).toBe(false);
+      expect(python.cellIssues[0]).toContainEqual({ severity: 'error', message: immutable('a') });
     });
 
-    it(`warns across cells in both targets (importAll=${importAll})`, () => {
-      const cells = inputs(['a=2', 'a=2', 'a+1']);
-      const calc = compileCellsForCalc(cells, { importAll });
-      expect(calc.cells[0].issues).toEqual([]);
-      expect(calc.cells[1].issues).toEqual([{ severity: 'note', message: warning, line: 0 }]);
-      const python = compileWorksheet(cells, 'python', { importAll });
-      expect(python.cellIssues[1]).toEqual([{ severity: 'note', message: warning }]);
-      // Diagnostic history does not leak execution state into standalone exports.
-      expect(python.cellLines[2].join('\n')).toContain(`a = ${importAll ? '' : 'sp.'}Symbol("a")`);
-      expect(compileCellsForCalc(cells, { importAll })).toEqual(calc);
+    it(`rejects reassignment across calculator cells (importAll=${importAll})`, () => {
+      const calc = compileCellsForCalc(inputs(['a=2', 'a=3', 'a+1']), { importAll });
+      expect(calc.cells[1].statements[0]).toMatchObject({ code: '', error: immutable('a') });
+      expect(calc.cells[2].statements[0].code).toContain('a + 1');
+      expect(compileCellsForCalc(inputs(['a=2', 'a=3', 'a+1']), { importAll })).toEqual(calc);
     });
 
-    it(`warns when a free symbol becomes a matrix (importAll=${importAll})`, () => {
-      const statements = ['A+1', 'A=\\begin{pmatrix}2&1\\\\1&2\\end{pmatrix}', '\\det A'];
-      for (const sources of [statements, [`\\displaylines{${statements.join('\\\\ ')}}`]]) {
-        const calc = compileCellsForCalc(inputs(sources), { importAll });
-        const replacing = calc.cells[sources.length === 1 ? 0 : 1];
-        expect(replacing.issues).toContainEqual({
-          severity: 'note', message: warning.replace('"a"', '"A"'),
-          line: sources.length === 1 ? 1 : 0,
-        });
-        expect(calc.cells.at(-1)!.statements.at(-1)!.code).toContain('Determinant(A)');
-        const python = compileWorksheet(inputs(sources), 'python', { importAll });
-        expect(python.ok).toBe(true);
-        expect(python.cellIssues[sources.length === 1 ? 0 : 1]).toContainEqual({
-          severity: 'note', message: warning.replace('"a"', '"A"'),
-        });
-      }
+    it(`rejects binding a previously referenced name (importAll=${importAll})`, () => {
+      const calc = compileCellsForCalc(inputs([
+        'A+1', 'A=\\begin{pmatrix}2&1\\\\1&2\\end{pmatrix}', '\\det A',
+      ]), { importAll });
+      expect(calc.cells[1].statements[0]).toMatchObject({ code: '', error: immutable('A') });
+      expect(calc.cells[2].statements[0].error).toContain('matrix');
     });
   }
 
-  it('does not warn for first assignments or function parameters', () => {
+  it('rejects self-referential first assignment but permits bound parameters', () => {
     const calc = compileCellsForCalc(inputs(['a=a+1', '\\text{def} f(a)=a+1']));
-    expect(calc.cells.flatMap((c) => c.issues)).toEqual([]);
+    expect(calc.cells[0].statements[0]).toMatchObject({ code: '', error: immutable('a') });
+    expect(calc.cells[1].issues).toEqual([]);
   });
 
-  it('warns for replaced tuple targets and callable definitions', () => {
+  it('rejects repeated tuple members, overlapping tuple targets, and repeated defs', () => {
     const calc = compileCellsForCalc([
-      { json: ['Assign', ['List', 'a', 'b'], ['List', 1, 2]] },
+      { json: ['Assign', ['List', 'a', 'a'], ['List', 1, 2]] },
       { json: ['Assign', ['List', 'b', 'c'], ['List', 3, 4]] },
+      { json: ['Assign', ['List', 'c', 'd'], ['List', 5, 6]] },
       ...inputs(['\\text{def} f(x)=x', '\\text{def} f(x)=x+1']),
     ]);
-    expect(calc.cells[1].issues).toEqual([{
-      severity: 'note', message: warning.replace('"a"', '"b"'), line: 0,
-    }]);
-    expect(calc.cells[3].issues).toEqual([{
-      severity: 'note', message: warning.replace('"a"', '"f"'), line: 0,
-    }]);
+    expect(calc.cells[0].statements[0].error).toBe(immutable('a'));
+    expect(calc.cells[2].statements[0].error).toBe(immutable('c'));
+    expect(calc.cells[4].statements[0].error).toBe(immutable('f'));
   });
 
   it('does not count failed assignments as successful definitions', () => {
@@ -92,6 +78,35 @@ describe('redefinition warnings', () => {
       expect(compileCellsForCalc(inputs(sources)).cells.flatMap((c) => c.issues)).toEqual([]);
       expect(compileWorksheet(inputs(sources), 'python').issues).toEqual([]);
     }
+  });
+
+  it('defers Python-cell bindings to the one live calculator namespace', () => {
+    const out = compileCellsForCalc([
+      { json: ['PythonSource', 'a = 2\nA = __import__("sympy").eye(2)\ni = 3\ne = 4\nb = 6'] },
+      ...inputs(['a+1', '\\det A', 'i+e', 'b=5']),
+    ]);
+    expect(out.cells[1].defs).toContain(
+      'a = globals().setdefault("a", Symbol("a"))',
+    );
+    expect(out.cells[2].defs[0]).toContain(
+      'A = globals().setdefault("A", MatrixSymbol("A"',
+    );
+    expect(out.cells[3].statements[0].code).toContain(
+      'globals().get("i", I) + globals().get("e", E)',
+    );
+    expect(out.cells[4].statements[0].code).toContain(
+      'if "b" in globals(): raise NameError("math binding is immutable: b")',
+    );
+  });
+
+  it('does not commit metadata from a fresh failed function definition', () => {
+    const out = compileCellsForCalc([
+      { json: ['Def', 'f', ['List', 'x', 'y'], ['Error', "'invalid'"]] },
+      ...inputs(['\\text{def} f(x)=x^2', 'f(3)']),
+    ]);
+    expect(out.cells[1].issues).toEqual([]);
+    expect(out.cells[1].statements[0].code).toContain('def f(x):');
+    expect(out.cells[2].statements[0].code).toContain('f(3)');
   });
 });
 
@@ -143,8 +158,8 @@ describe('CG-02 protected generated names', () => {
       { json: ['Assign', 'clean_and_simplify', 9] },
       { json: ['Add', 'clean_and_simplify', 4] },
     ]);
-    expect(out.cells[0].statements[0].code).toBe('clean_and_simplify_ = 9');
-    expect(out.cells[1].statements[0].code).toBe('clean_and_simplify(clean_and_simplify_ + 4)');
+    expect(out.cells[0].statements[0].code).toContain('clean_and_simplify_ = 9\n');
+    expect(out.cells[1].statements[0].code).toBe('_mc_display_value = clean_and_simplify(clean_and_simplify_ + 4)');
   });
 });
 
@@ -154,23 +169,24 @@ for (const importAll of [true, false]) {
   describe(`CG-02/16/21 bindings (importAll=${importAll})`, () => {
     it('separates user constants from SymPy constants and membership machinery', () => {
       const out = calc(['S=2', 'x\\in\\mathbb{R}', 'I=2', 'i^2', 'E=2', 'e^2', 'Q=2', 'p\\in\\mathbb{P}']);
-      expect(out.cells[0].statements[0].code).toBe('S_ = 2');
+      expect(out.cells[0].statements[0].code).toContain('S_ = 2\n');
       expect(out.cells[1].statements[0].code).toContain(`${sp}S.Reals`);
-      expect(out.cells[3].statements[0].code).toContain(`${sp}I**2`);
-      expect(out.cells[5].statements[0].code).toContain(`${sp}E**2`);
+      expect(out.cells[3].statements[0].code).toContain(`globals().get("i", ${sp}I)**2`);
+      expect(out.cells[5].statements[0].code).toContain(`globals().get("e", ${sp}E)**2`);
       expect(out.cells[7].statements[0].code).toContain(`${sp}Q.prime`);
     });
 
-    it('retains distinct allocations across cells and through assignments', () => {
+    it('retains distinct allocations across cells and rejects late assignment', () => {
       const cells = [...inputs(['x_{-}+x_{+}', 'x_{-}-x_{+}']),
         { json: ['Assign', 'x_{+}', 7] as MathJson }, ...inputs(['x_{-}-x_{+}'])];
       const out = compileCellsForCalc(cells, { importAll });
       expect(out.cells[0].defs).toEqual([
-        `x_minus_ = ${sp}Symbol("x_{-}")`, `x_plus_ = ${sp}Symbol("x_{+}")`,
+        `x_minus_ = globals().setdefault("x_minus_", ${sp}Symbol("x_{-}"))`,
+        `x_plus_ = globals().setdefault("x_plus_", ${sp}Symbol("x_{+}"))`,
       ]);
-      expect(out.cells[1].statements[0].code).toBe('clean_and_simplify(x_minus_ - x_plus_)');
-      expect(out.cells[2].statements[0].code).toBe('x_plus_ = 7');
-      expect(out.cells[3].statements[0].code).toBe('clean_and_simplify(x_minus_ - x_plus_)');
+      expect(out.cells[1].statements[0].code).toBe('_mc_display_value = clean_and_simplify(x_minus_ - x_plus_)');
+      expect(out.cells[2].statements[0].error).toContain('immutable');
+      expect(out.cells[3].statements[0].code).toBe('_mc_display_value = clean_and_simplify(x_minus_ - x_plus_)');
       expect(compileCellsForCalc(cells, { importAll })).toEqual(out);
     });
 
@@ -196,25 +212,26 @@ for (const importAll of [true, false]) {
       expect(out.cells.flatMap((c) => c.issues)).toEqual([]);
     });
 
-    it('does not let historical symbol declarations override matrix assignments', () => {
+    it('does not let historical symbol references become assignments', () => {
       for (const sources of [
         ['A+1', 'A=\\begin{pmatrix}2&1\\\\1&2\\end{pmatrix}', '\\det A'],
         ['\\displaylines{A+1\\\\ A=\\begin{pmatrix}2&1\\\\1&2\\end{pmatrix}\\\\ \\det A}'],
       ]) {
         const out = calc(sources);
-        expect(out.cells.flatMap((c) => c.issues).filter((i) => i.severity === 'error')).toEqual([]);
-        expect(out.cells.flatMap((c) => c.issues)).toContainEqual(expect.objectContaining({
-          severity: 'note', message: expect.stringContaining('"A" is redefined'),
-        }));
-        expect(out.cells.at(-1)!.statements.at(-1)!.code).toContain(`${sp}Determinant(A)`);
+        expect(out.cells.flatMap((c) => c.statements).some((s) =>
+          s.error?.includes('"A" is already defined'),
+        )).toBe(true);
+        expect(out.cells.at(-1)!.statements.at(-1)!.error).toContain('matrix');
       }
     });
 
-    it('refreshes function return kinds on scalar and matrix redefinitions', () => {
+    it('keeps the original function kind when redefinition is rejected', () => {
       const out = calc(['\\text{def} f(x)=(x,x^2,x^3)', '\\text{def} f(x)=x^2', '|f(2)|']);
-      expect(out.cells[2].statements[0].code).toBe(`clean_and_simplify(${sp}Abs(f(2)))`);
+      expect(out.cells[1].statements[0].error).toContain('immutable');
+      expect(out.cells[2].statements[0].code).toContain('(f(2)).norm()');
       const reverse = calc(['\\text{def} f(x)=x^2', '\\text{def} f(x)=(x,x^2,x^3)', '|f(2)|']);
-      expect(reverse.cells[2].statements[0].code).toContain('(f(2)).norm()');
+      expect(reverse.cells[1].statements[0].error).toContain('immutable');
+      expect(reverse.cells[2].statements[0].code).toContain(`${sp}Abs(f(2))`);
     });
 
     it('keeps lambda bindings differentiable as callable values', () => {
@@ -223,25 +240,30 @@ for (const importAll of [true, false]) {
       expect(out.cells[1].statements[0].code).toContain(`${sp}diff(`);
     });
 
-    it('applies matrix and scalar classifications in written order', () => {
+    it('keeps the first classification when later assignments are rejected', () => {
       const out = calc(['\\displaylines{A=2\\\\ |A|\\\\ A=\\begin{pmatrix}2&1\\\\1&2\\end{pmatrix}\\\\ |A|\\\\ A=3\\\\ |A|}']);
       expect(out.cells[0].statements[1].code).toContain(`${sp}Abs(A)`);
-      expect(out.cells[0].statements[3].code).toContain('(A).norm()');
+      expect(out.cells[0].statements[2].error).toContain('immutable');
+      expect(out.cells[0].statements[3].code).toContain(`${sp}Abs(A)`);
+      expect(out.cells[0].statements[4].error).toContain('immutable');
       expect(out.cells[0].statements[5].code).toContain(`${sp}Abs(A)`);
     });
 
     it('emits distinct parameter spellings consistently in signatures and bodies', () => {
       const out = compileCellsForCalc([{ json: ['Def', 'f', ['List', 'x_{-}', 'x_{+}'], ['Add', 'x_{-}', ['Negate', 'x_{+}']]] }], { importAll });
-      expect(out.cells[0].statements[0].code).toBe('def f(x_minus_, x_plus_):\n    return x_minus_ - x_plus_');
-      expect(out.cells[0].statements[0].display).toContain('(lambda x_minus_, x_plus_:');
+      expect(out.cells[0].statements[0].code).toContain('def f(x_minus_, x_plus_):\n    return x_minus_ - x_plus_\n');
+      expect(out.cells[0].statements[0].code).toContain(
+        `${sp}Function("f")(${sp}Symbol("x_{-}"), ${sp}Symbol("x_{+}"))`,
+      );
     });
 
-    it('retains undefined callables across cells but rejects concrete scalar replacements', () => {
+    it('retains undefined callables and rejects a later scalar replacement', () => {
       const out = calc(['\\operatorname{foo}(x)', '\\operatorname{foo}(2)']);
-      expect(out.cells[1].statements[0].code).toBe('clean_and_simplify(foo(2))');
+      expect(out.cells[1].statements[0].code).toBe('_mc_display_value = clean_and_simplify(foo(2))');
       expect(out.cells[1].issues).toEqual(expect.not.arrayContaining([expect.objectContaining({ severity: 'error' })]));
       const scalar = calc(['\\operatorname{foo}(x)', '\\operatorname{foo}=2', '\\operatorname{foo}(2)']);
-      expect(scalar.cells[2].statements[0].error).toContain('not callable');
+      expect(scalar.cells[1].statements[0].error).toContain('immutable');
+      expect(scalar.cells[2].statements[0].code).toContain('foo(2)');
     });
   });
 }
@@ -264,7 +286,9 @@ describe('CG-16 parameter and binding lifetimes', () => {
       { json: ['Add', 'x_{-}', 'x_{+}'] },
     ]);
     expect(out.cells[0].statements[0].code).toContain('def x_plus_(t):');
-    expect(out.cells[1].defs).toContain('x_plus_2_ = Symbol("x_{+}")');
+    expect(out.cells[1].defs).toContain(
+      'x_plus_2_ = globals().setdefault("x_plus_2_", Symbol("x_{+}"))',
+    );
   });
 
   it('does not capture a different global name with a local parameter', () => {

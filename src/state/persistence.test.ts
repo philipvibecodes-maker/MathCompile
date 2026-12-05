@@ -166,6 +166,7 @@ describe('workbook', () => {
           { id: 'valid', name: 'Mixed', cells: [
             { id: 3, latex: 'x' }, null, { id: 4, latex: 42 },
             { id: 5, latex: 'x = 1', kind: 'python' },
+            { id: 6, latex: '# Notes', kind: 'markdown' },
           ] },
           { id: 'bad', cells: [] },
         ],
@@ -173,7 +174,9 @@ describe('workbook', () => {
     });
     expect(loadWorkbook()).toEqual({
       version: 1, active: 'valid', sheets: [{ id: 'valid', name: 'Mixed', cells: [
-        { id: 3, latex: 'x' }, { id: 5, latex: 'x = 1', kind: 'python' },
+        { id: 3, latex: 'x' },
+        { id: 5, latex: 'x = 1', kind: 'python' },
+        { id: 6, latex: '# Notes', kind: 'markdown' },
       ] }],
     });
     expect(fake.setItem).not.toHaveBeenCalled();
@@ -261,7 +264,6 @@ describe('prefs', () => {
       guideOpen: false,
       pinnedHelp: ['solve', 'cases'],
       hiddenHelp: ['greek'],
-      showPlumbing: true,
       importAll: false,
       pairTuple: 'matrix',
       fadeMs: 150,
@@ -275,7 +277,6 @@ describe('prefs', () => {
       guideOpen: false,
       pinnedHelp: ['solve', 'cases'],
       hiddenHelp: ['greek'],
-      showPlumbing: true,
       importAll: false,
       pairTuple: 'matrix',
       fadeMs: 150,
@@ -293,7 +294,6 @@ describe('prefs', () => {
         guideOpen: 'nope',
         pinnedHelp: 'solve',
         hiddenHelp: [1, 'greek'],
-        showPlumbing: 42,
         pairTuple: 'tuple',
       }),
     });
@@ -303,7 +303,6 @@ describe('prefs', () => {
       guideOpen: undefined,
       pinnedHelp: undefined,
       hiddenHelp: ['greek'],
-      showPlumbing: undefined,
       importAll: undefined,
       pairTuple: undefined,
     });

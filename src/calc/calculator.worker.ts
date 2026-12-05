@@ -24,10 +24,8 @@ interface PyodideLike {
 
 interface CalcStatementMsg {
   code: string;
-  display?: string;
-  /** Exec-only statements (defs-only python source) — the code execs
-   * for its bindings and the row is a marker the client drops, so
-   * nothing displays. */
+  /** Exec-only statements (verbatim Python source) — the code execs
+   * once and only explicit stdout is displayed. */
   silent?: boolean;
   /** Statements that failed to emit keep their error — the row reports
    * it in place instead of vanishing. */
@@ -81,18 +79,17 @@ const PLOTLY_WHEEL = 'plotly-7.1.0-py3-none-any.whl';
 
 const SETUP_PY = `
 import json
+from contextlib import redirect_stdout
+from io import StringIO
 import sympy as sp
 from sympy.printing.str import StrPrinter as _MCStrPrinter
 
 def _mc_eval_stmt(stmt, ns):
-    # Expression statements eval their code directly; statements carrying
-    # a display expression (assignments, function defs) exec the code then
-    # eval the display (a = 5 -> Eq(a, 5), def f -> f(x) = body).
-    disp = stmt.get('display')
-    if disp is None:
-        return eval(stmt['code'], ns)
+    # Every generated statement is literal executable Python. Math rows assign
+    # their result to the reserved display slot; Python cells execute verbatim
+    # through the silent path and never receive extra REPL semantics.
     exec(stmt['code'], ns)
-    return eval(disp, ns)
+    return ns.pop('_mc_display_value')
 
 def _mc_row(val):
     try:
@@ -1232,11 +1229,16 @@ def _mc_run_cell(cell, ns):
                 out.append({'ok': False, 'error': err})
                 continue
             if stmt.get('silent'):
-                # Definition-only source — exec binds the names; the
-                # marker row keeps out[] aligned with the client's
-                # statementLines, and the client drops it.
-                exec(stmt['code'], ns)
-                out.append({'ok': True, 'silent': True})
+                # Capture output on the row so it follows the cell snapshot.
+                with StringIO() as stream:
+                    try:
+                        with redirect_stdout(stream):
+                            exec(stmt['code'], ns)
+                    except Exception as e:
+                        out.append({'ok': False, 'error': str(e), 'stdout': stream.getvalue()})
+                    else:
+                        stdout = stream.getvalue()
+                        out.append({'ok': True, 'silent': not stdout, 'stdout': stdout})
                 continue
             val = _mc_eval_stmt(stmt, ns)
             # A _mc_plot marker isn't a value row — sample the

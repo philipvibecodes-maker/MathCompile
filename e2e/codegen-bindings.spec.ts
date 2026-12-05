@@ -30,8 +30,8 @@ for (const importAll of [true, false]) {
       { latex: '3\\in\\mathbb{P}', expected: /^3∈.*Qprime/ },
       { latex: 'x_{-}+x_{+}' },
       { latex: 'x_{-}-x_{+}', expected: /x.*x/ },
-      { latex: '\\displaylines{A+1\\\\ A=\\begin{pmatrix}2&1\\\\1&2\\end{pmatrix}\\\\ \\det A}', expected: /^3$/ },
-      { latex: '\\text{def} f(t)=(t,t^2,t^3)' },
+      { latex: '\\displaylines{A=\\begin{pmatrix}2&1\\\\1&2\\end{pmatrix}\\\\ \\det A}', expected: /^3$/ },
+      { latex: '\\text{def} g(t)=(t,t^2,t^3)' },
       { latex: '\\text{def} f(t)=t^2' },
       { latex: '|f(2)|', expected: /^4$/ },
       { latex: '\\operatorname{foo}(t)' },
@@ -39,8 +39,8 @@ for (const importAll of [true, false]) {
       { latex: '\\operatorname{Symbol}=2' },
       { latex: 'z+1', expected: /^z\+1$/ },
       { latex: 'a=2' },
-      { latex: 'a=3' },
-      { latex: 'a', expected: /^3$/ },
+      { latex: 'b=3' },
+      { latex: 'a', expected: /^2$/ },
     ];
     for (const [i, c] of cases.entries()) {
       if (i > 0) await page.locator('.add-expr').click();
@@ -57,15 +57,6 @@ for (const importAll of [true, false]) {
       await expect(row.locator('.calc-math .mq-root-block').last()).toHaveText(c.expected);
     }
     await expect(page.locator('.calc-rows .issue-error')).toHaveCount(0);
-    const matrixIndex = cases.findIndex((c) => c.latex.startsWith('\\displaylines{A+1'));
-    await expect(page.locator('.expr-row').nth(matrixIndex).locator('.calc-issues')).toContainText('Warning: "A" is redefined');
-    const replacingIndex = cases.findIndex((c) => c.latex === 'a=3');
-    const replacing = page.locator('.expr-row').nth(replacingIndex);
-    await expect(replacing.locator('.calc-issues')).toContainText('Warning: "a" is redefined');
-    await page.locator('math-field').nth(replacingIndex).evaluate((el) => {
-      (el as { value: string }).value = 'b=3';
-    });
-    await expect(replacing.locator('.calc-issues')).toHaveCount(0);
-    await expect(page.locator('.expr-row').last().locator('.calc-math .mq-root-block').last()).toHaveText('2');
+    await expect(page.locator('.calc-issues .issue-error')).toHaveCount(0);
   });
 }

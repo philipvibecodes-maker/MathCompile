@@ -5,8 +5,11 @@ The reports were found on **`codex/extended-bug-hunt`**, commit
 directory originate from that commit; CG-15's title was later corrected to
 describe its incompatible matrix-plus-symbol failure. They contain
 127 finding groups: 34 UI, 39 compiler/calculator, 36 rendering, and 18 plotting.
-The active workflow excludes CG-02, CG-16, and CG-21, which were fixed by
-PR #114, leaving 124 unresolved findings (36 compiler/calculator).
+The active workflow excludes the three findings fixed by PR #114 plus the six
+resolved and three superseded findings identified by the runtime rework. This
+leaves 115 unresolved findings: 33 UI, 32 compiler/calculator, 32 rendering,
+and 18 plotting. The complete 124-finding reassessment remains in
+`runtime-rework-reassessment.md`.
 
 ## Start
 
@@ -122,10 +125,10 @@ Uses Playwright Chromium. On this cloud workspace, use the installed browser:
 BUG_REVIEW_CHROMIUM=/usr/bin/chromium npm run test:bugs
 ```
 
-The checks cover the exact 124-finding unresolved catalog, recipe IDs and cell grouping,
+The checks cover the exact 115-finding unresolved catalog, recipe IDs and cell grouping,
 annotation validation, browser input loading, observation capture without an
 automatic verdict, saved decisions surviving reload, mixed Python/math setups,
 and invalid imports. Browser checks use a temporary annotation file on :5575;
 `BUG_REVIEW_TEST_PORT` overrides that test port. They verify the review workflow,
-not whether all 124 remaining bugs are still present, and do not need the SymPy
+not whether all 115 remaining bugs are still present, and do not need the SymPy
 CDN to complete.

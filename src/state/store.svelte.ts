@@ -28,7 +28,7 @@ import {
 // python source in a plain code field. For a python cell `latex` is
 // the source text and `json` is the PythonSource statement node —
 // codegen emits it verbatim either way.
-export type CellKind = 'math' | 'python';
+export type CellKind = 'math' | 'python' | 'markdown';
 
 export interface Cell {
   id: number;
@@ -44,6 +44,7 @@ export type Edge = 'start' | 'end';
 // The cell source's pipeline form: latex parses to MathJSON; python
 // source wraps whole as the verbatim PythonSource statement.
 function sourceJson(kind: CellKind, src: string): MathJson | undefined {
+  if (kind === 'markdown') return undefined;
   if (kind === 'python')
     return src.trim() === '' ? undefined : ['PythonSource', src];
   return parseCellLatex(src);
@@ -119,8 +120,6 @@ export class AppStore {
   focusEdge = $state<Edge | undefined>(undefined);
   target = $state<TargetId>(loadPrefs().target ?? 'calculator');
   smartMode = $state(loadPrefs().smartMode ?? true);
-  // Calculator code blocks show the `e = ...` capture lines when on.
-  showPlumbing = $state(loadPrefs().showPlumbing ?? false);
   guideOpen = $state(loadPrefs().guideOpen ?? true);
   // "How do I…" customization: the section lists pinnedHelp, which
   // starts as the catalog's default set on a fresh install — an empty
@@ -228,7 +227,7 @@ export class AppStore {
     const remapped = cells.map((c) => ({
       id: nextId++,
       latex: c.latex,
-      ...(c.kind === 'python' ? { kind: 'python' as const } : {}),
+      ...(c.kind === 'python' || c.kind === 'markdown' ? { kind: c.kind } : {}),
     }));
     const meta: WorksheetMeta = {
       id: newWorksheetId(),
@@ -249,7 +248,7 @@ export class AppStore {
         ? this.cells.map((c) => ({
             id: c.id,
             latex: c.latex,
-            ...(c.kind === 'python' ? { kind: 'python' as const } : {}),
+            ...(c.kind === 'python' || c.kind === 'markdown' ? { kind: c.kind } : {}),
           }))
         : (loadWorksheetCells(id) ?? []);
     return { name: meta.name, cells };
@@ -320,6 +319,10 @@ export class AppStore {
   // position as addCell.
   addPythonCell(afterId?: number): number {
     return this.addCell(afterId, '', 'python');
+  }
+
+  addMarkdownCell(afterId?: number): number {
+    return this.addCell(afterId, '', 'markdown');
   }
 
   removeCell(id: number) {

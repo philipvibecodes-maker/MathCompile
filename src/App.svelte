@@ -3,6 +3,7 @@
   import { fade } from 'svelte/transition';
   import MathField from './components/MathField.svelte';
   import PythonField from './components/PythonField.svelte';
+  import MarkdownField from './components/MarkdownField.svelte';
   import CalcOutput from './components/CalcOutput.svelte';
   import CalcIssues from './components/CalcIssues.svelte';
   import CopyButton from './components/CopyButton.svelte';
@@ -207,7 +208,6 @@
       guideOpen: appStore.guideOpen,
       pinnedHelp: appStore.pinnedHelp,
       hiddenHelp: appStore.hiddenHelp,
-      showPlumbing: appStore.showPlumbing,
       importAll: appStore.importAll,
       pairTuple: appStore.pairTuple,
       fadeMs: appStore.fadeMs,
@@ -449,53 +449,6 @@
                       </span>
                     </button>
                   </div>
-                  {#if appStore.target === 'calculator'}
-                    <div class="settings-row">
-                      <label class="option-checkbox">
-                        <input
-                          type="checkbox"
-                          checked={appStore.showPlumbing}
-                          onchange={(e) =>
-                            (appStore.showPlumbing =
-                              e.currentTarget.checked)}
-                        />
-                        display plumbing
-                      </label>
-                      <button
-                        type="button"
-                        class="info-icon"
-                        aria-label="About plumbing"
-                      >
-                        <svg
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          stroke-width="2"
-                          stroke-linecap="round"
-                          aria-hidden="true"
-                        >
-                          <circle cx="12" cy="12" r="9" />
-                          <line x1="12" y1="11" x2="12" y2="16.5" />
-                          <circle
-                            cx="12"
-                            cy="7.5"
-                            r="0.75"
-                            fill="currentColor"
-                          />
-                        </svg>
-                        <span
-                          class="info-tip"
-                          role="tooltip"
-                          aria-hidden="true"
-                        >
-                          Extra code MathCompile adds to capture each
-                          expression's value for rendering (the "e = …"
-                          lines). Not part of the calculation — hidden
-                          by default.
-                        </span>
-                      </button>
-                    </div>
-                  {/if}
                   <div class="settings-row">
                     <label class="target-select">
                       (a,b)
@@ -628,7 +581,7 @@
                   // text selection and the copy button's click.
                   if (
                     !(e.target as HTMLElement).closest(
-                      'math-field, .calc-issues, .py-field',
+                      'math-field, .calc-issues, .py-field, .md-editor',
                     )
                   ) {
                     e.preventDefault();
@@ -638,18 +591,20 @@
               >
                 {#if cell.kind === 'python'}
                   <PythonField {cell} />
+                {:else if cell.kind === 'markdown'}
+                  <MarkdownField {cell} />
                 {:else}
                   <MathField {cell} />
                 {/if}
-                {#if appStore.target === 'calculator'}
+                {#if appStore.target === 'calculator' && cell.kind !== 'markdown'}
                   <CalcIssues {cell} />
                 {/if}
               </div>
-              {#if appStore.target === 'calculator'}
+              {#if appStore.target === 'calculator' && cell.kind !== 'markdown'}
                 <CalcOutput {cell} index={i} />
               {/if}
             </div>
-            {#if appStore.target !== 'calculator'}
+            {#if appStore.target !== 'calculator' && cell.kind !== 'markdown'}
               <div
                 class="col-resize"
                 role="separator"
@@ -658,7 +613,7 @@
                 onpointerdown={startColDrag}
               ></div>
             {/if}
-            {#if appStore.target === 'latex'}
+            {#if cell.kind !== 'markdown' && appStore.target === 'latex'}
               <div class="cell-output">
                 {#if cell.kind === 'python'}
                   <div class="cell-code-body">
@@ -680,7 +635,7 @@
                   >
                 {/if}
               </div>
-            {:else if appStore.target === 'python'}
+            {:else if cell.kind !== 'markdown' && appStore.target === 'python'}
               <div class="cell-output cell-code">
                 <div class="cell-code-body">
                   <code class="cell-python"
@@ -751,6 +706,11 @@
             + Add expression
           </button>
           <span class="add-hint">Shift+Enter</span>
+        </div>
+        <div class="add-item">
+          <button class="add-markdown" onclick={() => appStore.addMarkdownCell()}>
+            + Markdown cell
+          </button>
         </div>
         <div class="add-item">
           <button

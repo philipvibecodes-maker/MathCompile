@@ -28,7 +28,6 @@ export interface Prefs {
   // hidden from it (see src/help/topics.ts).
   pinnedHelp?: string[];
   hiddenHelp?: string[];
-  showPlumbing?: boolean;
   importAll?: boolean;
   pairTuple?: PairTupleMode;
   fadeMs?: number;
@@ -56,8 +55,6 @@ export function loadPrefs(): Prefs {
       hiddenHelp: Array.isArray(p.hiddenHelp)
         ? p.hiddenHelp.filter((id): id is string => typeof id === 'string')
         : undefined,
-      showPlumbing:
-        typeof p.showPlumbing === 'boolean' ? p.showPlumbing : undefined,
       importAll:
         typeof p.importAll === 'boolean' ? p.importAll : undefined,
       pairTuple:
@@ -156,7 +153,7 @@ export function recordMatrixDims(rows: number, cols: number): void {
 export interface StoredCell {
   id: number;
   latex: string;
-  kind?: 'python';
+  kind?: 'python' | 'markdown';
 }
 
 export interface WorksheetMeta {
@@ -211,15 +208,17 @@ const isStoredCell = (c: unknown): c is StoredCell =>
   c !== null &&
   typeof (c as StoredCell).id === 'number' &&
   typeof (c as StoredCell).latex === 'string' &&
-  ((c as StoredCell).kind === undefined || (c as StoredCell).kind === 'python');
+  ((c as StoredCell).kind === undefined ||
+    (c as StoredCell).kind === 'python' ||
+    (c as StoredCell).kind === 'markdown');
 
 function parseCellsArray(parsed: unknown): StoredCell[] {
   if (!Array.isArray(parsed)) return [];
   return parsed
     .filter(isStoredCell)
     .map((c) =>
-      c.kind === 'python'
-        ? { id: c.id, latex: c.latex, kind: 'python' }
+      c.kind === 'python' || c.kind === 'markdown'
+        ? { id: c.id, latex: c.latex, kind: c.kind }
         : { id: c.id, latex: c.latex },
     );
 }
@@ -363,8 +362,8 @@ function flushCells(): void {
   const { sheet, cells } = pending;
   pending = undefined;
   const snapshot = cells.map((c) =>
-    c.kind === 'python'
-      ? { id: c.id, latex: c.latex, kind: 'python' as const }
+    c.kind === 'python' || c.kind === 'markdown'
+      ? { id: c.id, latex: c.latex, kind: c.kind }
       : { id: c.id, latex: c.latex },
   );
   mutateWorkbook((wb) => {

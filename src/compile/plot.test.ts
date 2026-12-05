@@ -74,11 +74,11 @@ describe('plot statement calc codegen', () => {
     expect(code).not.toContain('clean_and_simplify(_mc_plot');
   });
 
-  it('marks the statement plot so it is not display-captured', () => {
+  it('captures the plot marker visibly for the worker result row', () => {
     const prog = compileCellForCalc({
       json: parseCellLatex('\\text{plot} x^2'),
     });
-    expect(prog.statements[0].code).toBe('_mc_plot(x**2)');
+    expect(prog.statements[0].code).toBe('_mc_display_value = _mc_plot(x**2)');
   });
 
   it('\\text{plot} g(x) applies the declared g — it is not g·x', () => {
@@ -86,20 +86,20 @@ describe('plot statement calc codegen', () => {
       { json: parseCellLatex('\\text{def} g(x) = x^2') },
       { json: parseCellLatex('\\text{plot} g(x)') },
     ]);
-    expect(prog.cells[1].statements[0].code).toBe('_mc_plot(g(x))');
+    expect(prog.cells[1].statements[0].code).toBe('_mc_display_value = _mc_plot(g(x))');
   });
 
   it('a \\text{for} domain emits a {var: (lo, hi)} dict argument', () => {
     expect(
       calcCode('\\text{plot} x^2 \\text{ for } x \\in (0, 5)'),
-    ).toBe('_mc_plot(x**2, {"x": (0, 5)})');
+    ).toBe('_mc_display_value = _mc_plot(x**2, {"x": (0, 5)})');
     // Two-sided chains merge; one-sided bounds keep a None end.
     expect(
       calcCode('\\text{plot} x^2 \\text{ for } 0 \\le x \\le 5'),
-    ).toBe('_mc_plot(x**2, {"x": (0, 5)})');
+    ).toBe('_mc_display_value = _mc_plot(x**2, {"x": (0, 5)})');
     expect(
       calcCode('\\text{plot} \\sqrt{x} \\text{ for } x > 0'),
-    ).toBe('_mc_plot(sqrt(x), {"x": (0, None)})');
+    ).toBe('_mc_display_value = _mc_plot(sqrt(x), {"x": (0, None)})');
     // And-joined conditions cover several variables.
     expect(
       calcCode(
@@ -107,7 +107,7 @@ describe('plot statement calc codegen', () => {
           '\\text{ for } u \\in (0,1) \\land v \\in (0, 2\\pi)',
       ),
     ).toBe(
-      '_mc_plot(Matrix([[u], [v], [u + v]]), ' +
+      '_mc_display_value = _mc_plot(Matrix([[u], [v], [u + v]]), ' +
         '{"u": (0, 1), "v": (0, 2 * pi)})',
     );
   });
@@ -115,7 +115,7 @@ describe('plot statement calc codegen', () => {
   it('an unreadable \\text{for} condition flags a note, defaults stand', () => {
     expect(
       calcCode('\\text{plot} x^2 \\text{ for } x \\in \\{1,2,3\\}'),
-    ).toBe('_mc_plot(x**2)');
+    ).toBe('_mc_display_value = _mc_plot(x**2)');
     const out = compileWorksheet(
       [
         {

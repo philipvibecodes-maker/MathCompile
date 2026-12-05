@@ -176,6 +176,9 @@ async function start() {
   [catalog, documentData] = await Promise.all([api('catalog'), api('annotations')]);
   const ids = new Set(catalog.findings.map(f => f.id));
   const fixedIds = new Set(catalog.fixed ?? []);
+  // A review file may predate this checkout's fixes. Retire only IDs declared
+  // by the server; arbitrary unknown IDs must still fail validation.
+  documentData = removeFindings(documentData, fixedIds);
   validateAnnotations(documentData, ids);
   documentData.source ??= catalog.source;
   const backup = localStorage.getItem(draftKey);
