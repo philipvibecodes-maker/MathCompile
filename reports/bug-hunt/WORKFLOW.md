@@ -58,7 +58,11 @@ visits to retain reproduction worksheets. Review annotations are saved to disk.
 5. Set the review **Priority**, record **Observed behavior**, and select a
    reproduction status. Priority starts at the report's original severity but
    is independently editable. Describe your desired behavior and acceptance
-   criteria, or select **Not applicable**.
+   criteria, or select **Not applicable**. Use **Bot marked resolved** and
+   **Human verified resolved** to record each step independently. Both start
+   unchecked, including on older reviews. Use **Human verification** and
+   **Bot resolution** in the sidebar to filter each step independently.
+   When both filters are active, findings must match both.
    The historical report's proposed behavior remains visible separately and is
    never substituted for your decision.
 6. **Capture observation** stores the embedded app's actual worksheet, output
@@ -96,7 +100,7 @@ revision agree. Existing original-baseline and reassessment SHAs are recorded in
 
 Edits autosave to **`reports/bug-hunt/annotations.json`**. The status indicator
 shows whether the write completed. Each record is keyed by the original bug ID
-and retains your status, desired-behavior choice, observed/desired text,
+and retains your status, resolution flags, desired-behavior choice, observed/desired text,
 acceptance notes, edited setup and captured evidence. The file can be reviewed
 in Git and committed with subsequent fixes. No historical findings are marked
 reviewed initially.

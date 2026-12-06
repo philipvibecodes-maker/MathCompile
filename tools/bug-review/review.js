@@ -1,6 +1,6 @@
 import { marked } from 'marked';
 import { recipes } from './recipes.js';
-import { removeFindings, validateAnnotations } from './schema.js';
+import { RESOLUTION_FIELDS, removeFindings, validateAnnotations } from './schema.js';
 
 const $ = id => document.getElementById(id);
 const blank = priority => ({ priority, status: 'unreviewed', behavior: 'unspecified', observed: '', desired: '', notes: '' });
@@ -70,9 +70,16 @@ function addCell(cell = { kind: 'math', latex: '' }, persist = true) {
 }
 function filtered() {
   const query = $('search').value.toLowerCase();
-  return catalog.findings.filter(f => (!$('area').value || f.area === $('area').value)
-    && (!$('filter-status').value || (documentData.findings[f.id]?.status ?? 'unreviewed') === $('filter-status').value)
-    && (!query || `${f.id} ${f.markdown}`.toLowerCase().includes(query)));
+  const area = $('area').value;
+  const status = $('filter-status').value;
+  const resolution = RESOLUTION_FIELDS.map(key => [key, $(`filter-${key}`).value]);
+  return catalog.findings.filter(f => {
+    const record = documentData.findings[f.id];
+    return (!area || f.area === area)
+      && (!status || (record?.status ?? 'unreviewed') === status)
+      && resolution.every(([key, value]) => !value || (record?.[key] ?? false) === (value === 'true'))
+      && (!query || `${f.id} ${f.markdown}`.toLowerCase().includes(query));
+  });
 }
 function renderList() {
   const list = filtered();
@@ -102,6 +109,7 @@ function select(id) {
   for (const cell of setup.cells ?? []) addCell(cell, false);
   $('target').value = setup.target ?? 'calculator'; $('import-all').checked = setup.importAll ?? true;
   fields.forEach(key => { $(key).value = key === 'priority' ? (record.priority ?? selected.severity) : record[key]; });
+  for (const key of RESOLUTION_FIELDS) $(key).checked = record[key] ?? false;
   $('capture-info').textContent = record.evidence ? `Captured ${record.evidence.at} · ${record.evidence.revision.slice(0, 8)} · ${record.evidence.target}` : 'No observation captured yet. Capture records the current worksheet, settings, visible app text, and code revision.';
   $('report').innerHTML = marked.parse(selected.markdown, { renderer });
   for (const link of $('report').querySelectorAll('a')) {
@@ -207,9 +215,15 @@ async function start() {
   $('app').addEventListener('load', connectFrame);
   connectFrame();
   $('provenance').textContent = `Reports: ${catalog.source.branch} · Reviewing: ${catalog.current.branch} @ ${catalog.current.revision.slice(0, 8)}`;
-  for (const id of ['search', 'area', 'filter-status']) $(id).addEventListener('input', renderList);
-  fields.forEach(key => $(key).addEventListener('input', () => {
-    const record = currentRecord(); fields.forEach(field => record[field] = $(field).value); record.updatedAt = new Date().toISOString(); changed(); renderList();
+  for (const id of ['search', 'area', 'filter-status', ...RESOLUTION_FIELDS.map(key => `filter-${key}`)])
+    $(id).addEventListener('input', renderList);
+  [...fields, ...RESOLUTION_FIELDS].forEach(key => $(key).addEventListener('input', event => {
+    const record = currentRecord();
+    const input = event.currentTarget;
+    record[key] = input.type === 'checkbox' ? input.checked : input.value;
+    record.updatedAt = new Date().toISOString();
+    changed();
+    renderList();
   }));
   $('annotation').onsubmit = event => event.preventDefault();
   $('target').onchange = storeSetup; $('import-all').onchange = storeSetup;
