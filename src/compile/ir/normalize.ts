@@ -6,6 +6,7 @@ import {
   foldTotalD,
   hasTotalDMark,
   isDiffMark,
+  shorthandPartial,
   tdQuotient,
 } from './differentials';
 import { addNode, callableParameters, callNode, isNegateNode, isPowerNode, negateNode, powerNode } from './normalized';
@@ -340,8 +341,11 @@ export const NORMALIZE_RULES: NormalizeRule[] = [
     // decides the reading.
     why: 'statement-position Equal resolves to Assign/Def',
     when: (h, _node, ctx) => ctx.atStatement && h === 'Equal',
-    rewrite: (node, ctx) =>
-      normalizeStatementEqual(node, (n) => ctx.norm(n)),
+    rewrite: (node, ctx) => {
+      if (ctx.subscriptDerivatives && isString(node[1]) && shorthandPartial(node[1]))
+        return ['Equal', ...node.slice(1).map((n) => ctx.norm(n))];
+      return normalizeStatementEqual(node, (n) => ctx.norm(n));
+    },
   },
   {
     name: 'colon-def',
@@ -1128,7 +1132,6 @@ export function normalizeIR(
   // declaration hasn't been scanned yet. A worksheet compile passes the
   // accumulating set so names declared by earlier cells apply here.
   declaredFns ??= new Set<string>();
-  const assigned = new Set<string>();
 
   const normalize = (
     node: MathJson,
@@ -1164,6 +1167,11 @@ export function normalizeIR(
       // Non-canonical parse leaves `e` as a bare symbol; it is always
       // Euler's constant (sp.E), never a variable.
       if (node === 'e') return 'ExponentialE';
+      const partial = opts.subscriptDerivatives ? shorthandPartial(node) : null;
+      if (partial) {
+        pushIssue('note', `${node} is a partial derivative under this worksheet’s Subscript derivatives setting.`);
+        return ['D', ...partial];
+      }
       return node;
     }
     if (!isArray(node)) {
@@ -1315,7 +1323,7 @@ export function normalizeIR(
 
     const ctx: NormalizeCtx = {
       declaredFns,
-      isBoundValue: (name) => assigned.has(name) || opts.isBoundValue?.(name) === true,
+      subscriptDerivatives: opts.subscriptDerivatives ?? false,
       pyFns: opts.pyFns ?? NO_NAMES,
       pairTuple: opts.pairTuple ?? 'interval',
       atStatement,
@@ -1360,12 +1368,8 @@ export function normalizeIR(
   const recordAssignment = (node: MathJson) => {
     if (!isArray(node) || head(node) !== 'Assign') return;
     const target = node[1];
-    if (isSymbolString(target)) {
-      assigned.add(target);
-      if (callableParameters(node[2]) !== undefined) declaredFns.add(target);
-    }
-    else if (isArray(target) && head(target) === 'List')
-      for (const name of target.slice(1)) if (isSymbolString(name)) assigned.add(name);
+    if (isSymbolString(target) && callableParameters(node[2]) !== undefined)
+      declaredFns.add(target);
   };
 
   const ir = normalize(json, true);

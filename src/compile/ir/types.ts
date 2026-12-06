@@ -31,7 +31,7 @@ export interface NormResult {
 export type PairTupleMode = 'interval' | 'matrix';
 export interface NormalizeOptions {
   pairTuple?: PairTupleMode;
-  isBoundValue?: (name: string) => boolean;
+  subscriptDerivatives?: boolean;
   /** Names a python cell's `def`/`lambda` resolves to (pydefs.ts) —
    *  `\mathrm{relu}(x)` lowers to a `call` like a declared fn instead
    *  of raising the unknown-head note. */

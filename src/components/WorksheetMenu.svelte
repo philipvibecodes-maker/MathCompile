@@ -46,7 +46,7 @@
 
   function saveToFile() {
     const snap = appStore.worksheetSnapshot();
-    if (snap) downloadWorksheetFile(snap.name, snap.cells);
+    if (snap) downloadWorksheetFile(snap.name, snap.cells, snap.subscriptDerivatives);
     close();
   }
 
@@ -57,7 +57,7 @@
     if (!file) return;
     const picked = await readWorksheetFile(file);
     if (!picked) return;
-    appStore.importWorksheet(picked.name, picked.cells);
+    appStore.importWorksheet(picked.name, picked.cells, picked.subscriptDerivatives);
     close();
   }
 </script>

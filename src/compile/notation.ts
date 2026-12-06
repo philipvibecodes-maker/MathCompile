@@ -820,7 +820,7 @@ export const NOTATION: Notation[] = [
     name: 'TotalD',
     heads: ['TotalD', 'D'],
     commands: ['D'],
-    spellings: ['\\D f', '\\D(f)', '\\D_x f'],
+    spellings: ['\\D f', '\\D(f)', '\\D_x f', '\\D_{xy} f'],
     probes: [
       { latex: '\\D f', expect: 'sp.diff(f(x), x)' },
       {
@@ -828,6 +828,7 @@ export const NOTATION: Notation[] = [
         expect: 'sp.Matrix([x * y]).jacobian([x, y])',
       },
       { latex: '\\D_x f', expect: 'sp.diff(f(x), x)' },
+      { latex: '\\D_{xy} f', expect: 'sp.diff(f(x, y), x, y)' },
     ],
     completion: {
       name: 'D',
@@ -836,7 +837,7 @@ export const NOTATION: Notation[] = [
     },
     note: '\\D is an insertion alias for \\text{D} — the bare mark is '
       + 'the total derivative (the Jacobian, no variable); \\D_x f is '
-      + 'the partial in x; \\frac{\\D}{\\D} is not the notation',
+      + 'the partial in x and \\D_{xy} f is the mixed partial',
   },
   {
     name: 'Gradient',
@@ -984,7 +985,7 @@ export const NOTATION: Notation[] = [
     commands: ['pdesolve', 'pde'],
     probes: [
       {
-        latex: '\\text{pdesolve} u_x + u_t = 0',
+        latex: '\\text{pdesolve} \\D_x u + \\D_t u = 0',
         expect: 'sp.pdsolve(sp.Eq(sp.diff(u(x, t), x) + sp.diff(u(x, t), t), 0), u(x, t))',
       },
     ],

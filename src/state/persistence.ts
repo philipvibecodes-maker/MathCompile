@@ -159,6 +159,7 @@ export interface StoredCell {
 export interface WorksheetMeta {
   id: string;
   name: string;
+  subscriptDerivatives?: boolean;
 }
 
 export interface StoredWorksheet extends WorksheetMeta {
@@ -268,7 +269,12 @@ function readWorkbook(): Workbook | null {
               typeof s.name === 'string' &&
               Array.isArray(s.cells),
           )
-          .map((s) => ({ id: s.id, name: s.name, cells: parseCellsArray(s.cells) }));
+          .map((s) => ({
+            id: s.id,
+            name: s.name,
+            ...(s.subscriptDerivatives === true ? { subscriptDerivatives: true } : {}),
+            cells: parseCellsArray(s.cells),
+          }));
         if (valid.length > 0) {
           const active = valid.some((s) => s.id === (parsed as Workbook).active)
             ? (parsed as Workbook).active
@@ -370,8 +376,15 @@ function flushCells(): void {
     const i = wb.sheets.findIndex((s) => s.id === sheet.id);
     // An existing record keeps its stored name (a rename may have landed
     // after this write was scheduled); a new one takes the meta's.
-    if (i >= 0) wb.sheets[i] = { ...wb.sheets[i], cells: snapshot };
-    else wb.sheets.push({ id: sheet.id, name: sheet.name, cells: snapshot });
+    if (i >= 0) {
+      wb.sheets[i] = {
+        ...wb.sheets[i],
+        subscriptDerivatives: sheet.subscriptDerivatives,
+        cells: snapshot,
+      };
+    } else {
+      wb.sheets.push({ ...sheet, cells: snapshot });
+    }
   });
 }
 

@@ -412,3 +412,32 @@ test('let declares an assumption while a bare comparison stays symbolic', async 
   await cell(page, 0).pressSequentially('leta>0');
   await expect(output).toContainText('Symbol("a", positive=True)');
 });
+
+test('subscript derivatives are opt-in per worksheet, while explicit partials always work', async () => {
+  const output = page.locator('.cell-python').first();
+  const toggle = page.getByRole('checkbox', { name: 'Subscript derivatives' });
+  await cell(page, 0).evaluate((el) => {
+    (el as { value: string }).value = 'u_{xy}=0';
+  });
+  await setTarget(page, 'python');
+  await expect(output).toContainText('u_xy = Integer(0)');
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  await expect(output).toContainText('diff(u(x, y), x, y)');
+  await expect(page.locator('.cell-issues')).toContainText('u_xy is a partial derivative');
+
+  await page.reload();
+  await expect(output).toContainText('diff(u(x, y), x, y)');
+  await page.locator('.worksheets-btn').click();
+  await page.locator('.ws-action', { hasText: 'New worksheet' }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(toggle).not.toBeChecked();
+  await page.getByRole('button', { name: 'Close settings' }).click();
+
+  await cell(page, 0).evaluate((el) => {
+    (el as { value: string }).value = String.raw`\D_{xy} u`;
+  });
+  await expect(output).toContainText('diff(u(x, y), x, y)');
+});

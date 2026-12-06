@@ -1053,6 +1053,11 @@ body {
   margin-left: auto;
 }
 
+.settings-description {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
 /* Prototype knob: fade-duration slider in the output header. */
 .fade-slider {
   display: flex;

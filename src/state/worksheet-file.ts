@@ -9,11 +9,23 @@ export const WORKSHEET_FILE_SUFFIX = '.mathcompile.json';
 export interface WorksheetFile {
   name?: string;
   cells: StoredCell[];
+  subscriptDerivatives?: boolean;
 }
 
-export function serializeWorksheet(name: string, cells: StoredCell[]): string {
+export function serializeWorksheet(
+  name: string,
+  cells: StoredCell[],
+  subscriptDerivatives?: boolean,
+): string {
   return JSON.stringify(
-    { app: 'mathcompile', kind: 'worksheet', version: 1, name, cells },
+    {
+      app: 'mathcompile',
+      kind: 'worksheet',
+      version: 1,
+      name,
+      cells,
+      ...(subscriptDerivatives ? { subscriptDerivatives: true } : {}),
+    },
     null,
     2,
   );
@@ -47,7 +59,13 @@ export function parseWorksheetFile(text: string): WorksheetFile | null {
     typeof (parsed as WorksheetFile).name === 'string'
       ? (parsed as WorksheetFile).name
       : undefined;
-  return { name, cells };
+  return {
+    name,
+    cells,
+    ...((parsed as WorksheetFile | null)?.subscriptDerivatives === true
+      ? { subscriptDerivatives: true }
+      : {}),
+  };
 }
 
 // The name a sheet gets from an opened file: the file's basename with
@@ -80,9 +98,10 @@ export function worksheetFileName(name: string): string {
 export function downloadWorksheetFile(
   name: string,
   cells: StoredCell[],
+  subscriptDerivatives?: boolean,
 ): void {
   if (typeof document === 'undefined') return;
-  const blob = new Blob([serializeWorksheet(name, cells)], {
+  const blob = new Blob([serializeWorksheet(name, cells, subscriptDerivatives)], {
     type: 'application/json',
   });
   const url = URL.createObjectURL(blob);
@@ -96,6 +115,7 @@ export function downloadWorksheetFile(
 export interface PickedWorksheet {
   name: string;
   cells: StoredCell[];
+  subscriptDerivatives?: boolean;
 }
 
 // Read + parse a File into an importable sheet; the display name comes
@@ -108,6 +128,7 @@ export async function readWorksheetFile(
   return {
     name: worksheetNameFromFile(file.name, parsed.name),
     cells: parsed.cells,
+    ...(parsed.subscriptDerivatives ? { subscriptDerivatives: true } : {}),
   };
 }
 

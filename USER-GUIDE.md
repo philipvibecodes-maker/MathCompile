@@ -436,11 +436,19 @@ is `x(t)` differentiated once. `\mathcal{L}` is notation only.
 | Partial derivative, shorter | `\partial_` `t` then `u` | \(\partial_{t} u\) |
 | Laplacian | `\nabla^{2}` `u` or `\Delta` `u` | \(\nabla^{2} u\), \(\Delta u\) |
 | Divergence / curl | `\nabla` `\cdot` / `\nabla` `\times` | \(\nabla \cdot \vec{F}\), \(\nabla \times \vec{F}\) |
-| Subscript notation | `u_t`, `u_{xx}` | \(u_{t}\), \(u_{xx}\) |
+| Repeated or mixed partial | `\D_{xx} u`, `\D_{xt} u` | \(\mathrm{D}_{xx}u\), \(\mathrm{D}_{xt}u\) |
+| Subscript shorthand (worksheet setting) | `u_t`, `u_{xx}` | \(u_{t}\), \(u_{xx}\) |
 | Condition at infinity | `\infty` | \(\infty\) |
 
 `\partial_{t}u` compiles to the partial derivative, like the `\frac`
-form. `\nabla u` is the gradient over (x, y, z), and `\nabla \cdot F`
+form. With `\D_{xt} u`, each letter in the subscript supplies one
+differentiation variable, in order. To use plain subscripts for partials,
+enable **Settings → Subscript derivatives** in that worksheet. It is off
+by default. When enabled, a plain name with a subscript of one to three
+Latin letters uses the same derivative shorthand throughout the worksheet.
+Group multiple letters with braces when entering LaTeX.
+
+`\nabla u` is the gradient over (x, y, z), and `\nabla \cdot F`
 / `\nabla \times F` compute divergence and curl on concrete vector
 fields; `\Delta` stays display notation.
 
@@ -459,13 +467,14 @@ mode, or `\solve`, `\dsolve`, `\pdesolve`, `\ode`, `\pde` as commands.
 | `\text{solve} x^2 = 1 \text{ for } x>0` | `sp.solveset(…, domain=sp.Interval.open(0, sp.oo))` |
 | `\text{dsolve} \frac{dy}{dx} = y` | `sp.dsolve(sp.Eq(sp.diff(y(x), x), y(x)), y(x))` |
 | `\text{dsolve} … , y(0)=1` | `ics={y(0): 1}` — `y(0)=1` / `y'(0)=0` are initial conditions |
-| `\text{pdesolve} u_x + u_t = 0` | `sp.pdsolve(…, u(x, t))` |
+| `\text{pdesolve} \D_x u + \D_t u = 0` | `sp.pdsolve(…, u(x, t))` |
 
 - The unknown is inferred from the derivative — `\frac{dy}{dx}` makes
   `y` a function of `x` throughout the statement (a bare `y` emits
   `y(x)`). A `u(x,t)` spec declares the signature explicitly.
 - `y'`/`y''` work inside a dsolve equation (default variable `x`),
-  and `u_x`/`u_{xx}`/`u_{xt}` subscripts are partial derivatives.
+  and plain subscripts such as `u_{xt}` require the worksheet’s
+  **Subscript derivatives** setting.
 - A `\text{dsolve}` comma list is an ODE system
   (`sp.dsolve([eqs], [y(x), z(x)])`); `\text{pdesolve}` takes a
   single equation — SymPy's `pdsolve` is first-order only, so

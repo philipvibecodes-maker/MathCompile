@@ -211,8 +211,8 @@ export const HELP_TOPICS: HelpTopic[] = [
   {
     id: 'partial',
     goal: 'Partial derivative',
-    keywords: 'multivariable del partialx',
-    how: '\\partial — or \\partial_ x then u for the short form',
+    keywords: 'multivariable del partialx repeated mixed subscript',
+    how: '\\partial, or \\D_{xy} u for mixed partials. Plain subscripts require Settings → Subscript derivatives.',
     insert: '\\partial',
   },
   {

@@ -86,6 +86,7 @@
     const latex = cell.latex;
     // Read here so toggling the (a,b) pref re-triggers the eval below.
     const pairTuple = appStore.pairTuple;
+    const subscriptDerivatives = appStore.subscriptDerivatives;
     // Same for the import-* pref: it rewrites the emitted program's
     // import line + qualifiers, so the eval must re-run with it.
     const importAll = appStore.importAll;
@@ -119,6 +120,7 @@
         );
         interimEvaluate(latex, priorMath, {
           pairTuple,
+          subscriptDerivatives,
         }).then((r) => {
           if (mine === seq && pending && r.length > 0) {
             rows = r;
@@ -128,6 +130,7 @@
       }
       evaluate(appStore.cells.slice(0, index + 1), {
         pairTuple,
+        subscriptDerivatives,
         importAll,
         // The registry spans the whole worksheet so a def below the
         // call still resolves (with the ordering note).

@@ -88,7 +88,7 @@ function initWorkbook(): {
   }
   const active = wb.sheets.find((s) => s.id === wb.active) ?? wb.sheets[0];
   return {
-    sheets: wb.sheets.map(({ id, name }) => ({ id, name })),
+    sheets: wb.sheets.map(({ cells: _cells, ...meta }) => meta),
     activeId: active.id,
     cells: hydrateCells(active.cells),
   };
@@ -184,6 +184,18 @@ export class AppStore {
     return this.worksheets.find((w) => w.id === this.activeWorksheetId);
   }
 
+  get subscriptDerivatives(): boolean {
+    return this.activeWorksheet?.subscriptDerivatives ?? false;
+  }
+
+  setSubscriptDerivatives(enabled: boolean) {
+    const sheet = this.activeWorksheet;
+    if (!sheet) return;
+    sheet.subscriptDerivatives = enabled || undefined;
+    this.persist();
+    flushPendingCells();
+  }
+
   switchWorksheet(id: string) {
     if (id === this.activeWorksheetId) return;
     if (!this.worksheets.some((w) => w.id === id)) return;
@@ -231,7 +243,11 @@ export class AppStore {
 
   // A saved file opens as a new worksheet; its cell ids are remapped so
   // they can't collide with ids already in the workbook.
-  importWorksheet(name: string, cells: StoredCell[]) {
+  importWorksheet(
+    name: string,
+    cells: StoredCell[],
+    subscriptDerivatives?: boolean,
+  ) {
     flushPendingCells();
     const remapped = cells.map((c) => ({
       id: nextId++,
@@ -241,6 +257,7 @@ export class AppStore {
     const meta: WorksheetMeta = {
       id: newWorksheetId(),
       name: uniqueWorksheetName(name.trim() || 'Imported', this.worksheets),
+      ...(subscriptDerivatives ? { subscriptDerivatives: true } : {}),
     };
     upsertWorksheet({ ...meta, cells: remapped });
     this.worksheets = [...this.worksheets, meta];
@@ -260,7 +277,11 @@ export class AppStore {
             ...(c.kind === 'python' || c.kind === 'markdown' ? { kind: c.kind } : {}),
           }))
         : (loadWorksheetCells(id) ?? []);
-    return { name: meta.name, cells };
+    return {
+      name: meta.name,
+      cells,
+      ...(meta.subscriptDerivatives ? { subscriptDerivatives: true } : {}),
+    };
   }
 
   focusCell(id: number, edge?: Edge) {

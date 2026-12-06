@@ -398,7 +398,7 @@ const FIXTURES: {
     ],
   },
   {
-    // `\D_x f` — a PARTIAL in x: folds to the ordinary D head, so other
+    // `\\D_x f` — a PARTIAL in x: folds to the ordinary D head, so other
     // symbols stay constants. Confusing notation, but that is how it is.
     latex: '\\D_x f',
     expectedIR: ['D', 'f', 'x'],
@@ -2179,9 +2179,9 @@ const FIXTURES: {
     ],
   },
   {
-    // Subscript derivative notation — `u_x`/`u_t` infer the unknown u
+    // Explicit partial operators infer the unknown u
     // and its variables (first-seen order).
-    latex: '\\text{pdesolve} u_x + u_t = 0',
+    latex: '\\text{pdesolve} \\D_x u + \\D_t u = 0',
     expectedIR: [
       'PDESolve',
       ['Equal', ['Add', ['D', 'u', 'x'], ['D', 'u', 't']], 0],
@@ -2214,7 +2214,7 @@ describe('solver statement markers', () => {
       parseCellLatex('\\text{ode} \\frac{dx}{dt} = x'),
     ).ir;
     expect(Array.isArray(ir) && ir[0]).toBe('DSolve');
-    const pir = normalizeIR(parseCellLatex('\\text{pde} u_t = 0')).ir;
+    const pir = normalizeIR(parseCellLatex('\\text{pde} \\D_t u = 0')).ir;
     expect(Array.isArray(pir) && pir[0]).toBe('PDESolve');
   });
 

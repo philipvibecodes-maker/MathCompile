@@ -68,6 +68,7 @@
       ? compileWorksheet(appStore.cells, appStore.target, {
           importAll: appStore.importAll,
           pairTuple: appStore.pairTuple,
+          subscriptDerivatives: appStore.subscriptDerivatives,
         })
       : null,
   );
@@ -488,6 +489,18 @@
                         or more elements always make a 1×n matrix.
                       </span>
                     </button>
+                  </div>
+                  <label class="settings-row">
+                    <input
+                      type="checkbox"
+                      checked={appStore.subscriptDerivatives}
+                      onchange={(e) => appStore.setSubscriptDerivatives(e.currentTarget.checked)}
+                      aria-describedby="subscript-derivatives-description"
+                    />
+                    Subscript derivatives
+                  </label>
+                  <div id="subscript-derivatives-description" class="settings-description">
+                    In this worksheet, read uₓ and uₓᵧ as partial derivatives.
                   </div>
                   <label class="fade-slider" title="Code-line fade duration">
                     fade

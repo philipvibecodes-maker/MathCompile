@@ -131,7 +131,7 @@ export const buildCommands = (store: AppStore): Command[] => {
       keywords: 'export download json backup',
       run: () => {
         const snap = store.worksheetSnapshot();
-        if (snap) downloadWorksheetFile(snap.name, snap.cells);
+        if (snap) downloadWorksheetFile(snap.name, snap.cells, snap.subscriptDerivatives);
       },
     },
     {
@@ -141,7 +141,7 @@ export const buildCommands = (store: AppStore): Command[] => {
       // Opens the OS picker; the imported sheet arrives async.
       run: () => {
         void pickWorksheetFile().then((w) => {
-          if (w) store.importWorksheet(w.name, w.cells);
+          if (w) store.importWorksheet(w.name, w.cells, w.subscriptDerivatives);
         });
       },
     },
@@ -167,6 +167,12 @@ export const buildCommands = (store: AppStore): Command[] => {
       keywords: 'settings sympy import star codegen qualified',
       current: store.importAll,
       run: () => (store.importAll = !store.importAll),
+    },
+    {
+      id: 'subscript-derivatives',
+      title: 'Settings: Subscript derivatives',
+      current: store.subscriptDerivatives,
+      run: () => store.setSubscriptDerivatives(!store.subscriptDerivatives),
     },
     {
       id: 'settings-pair-interval',

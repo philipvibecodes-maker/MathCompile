@@ -32,7 +32,7 @@ export const recipes = {
   'CG-30': { cells: one(R`\text{dsolve}\frac{dy}{dx}=y,y(0)=1,y(0)=2`) },
   'CG-31': { cells: separate('x', R`x\in\mathbb{Z}`, R`\text{solve}x^2=2,x`) },
   'CG-32': { cells: one('k_a=2', R`\text{dsolve}\frac{dy}{dx}=k_a y`) },
-  'CG-33': { cells: one(R`\text{dsolve} y_{xxx}=0`) },
+  'CG-33': { cells: one(R`\text{dsolve} \D_{xxx} y=0`) },
   'CG-34': { cells: [python('def ready(): return 7'), math(R`\mathrm{ready}()`)] },
   'CG-35': { cells: one(R`2\nless1\nless2`) },
   'CG-36': { cells: one('C+D+E+F+G+H+I+J+K+L+M+N+O+P+Q+R+S+T+U+V+W+X+Y+Z', R`\int(\int0dx)dx`) },

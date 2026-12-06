@@ -67,7 +67,7 @@ test('evaluates callable assignments and keeps the full order of subscript deriv
     String.raw`h=f\circ g`, 'h(3)',
     String.raw`j=(x\mapsto x^2)`, 'j(3)',
     'k_a=2', String.raw`\text{dsolve}\frac{dy}{dx}=k_a y`,
-    String.raw`\text{dsolve} z_{xxx}=0`,
+    String.raw`\text{dsolve} \D_{xxx} z=0`,
   ));
   await expect(rows.nth(3)).toHaveText('7');
   await expect(rows.nth(5)).toHaveText('9');

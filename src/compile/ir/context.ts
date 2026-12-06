@@ -3,7 +3,7 @@ import type { Issue, MathJson, PairTupleMode } from './types';
 export interface NormalizeCtx {
   /** Names declared callable by statements seen so far, in cell order. */
   declaredFns: Set<string>;
-  isBoundValue(name: string): boolean;
+  subscriptDerivatives: boolean;
   /** Names a python cell's `def`/`lambda` binds (pydefs.ts) — a
    *  registered name juxtaposed to an argument is a call even when no
    *  Delimiter group marks it (a pmatrix absorbs the parens). */

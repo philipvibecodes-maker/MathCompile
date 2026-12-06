@@ -1,6 +1,7 @@
+import { partialDOperator, shorthandPartial } from './differentials';
 import { namedApplication } from './statements';
 import type { NormalizeCtx } from './context';
-import { head, isArray, isString, isSymbolString } from './shapes';
+import { delimiterArgs, head, isArray, isDelimiterGroup, isString, isSymbolString } from './shapes';
 import type { MathJson } from './types';
 
 const solveItems = (n: MathJson | undefined): MathJson[] => {
@@ -35,49 +36,42 @@ const depSpecOf = (
 // The evidence a node gives that `name` is a dependent variable:
 // vars — independent variables it is differentiated/applied by,
 // primed — it carries `'`/`''` notation (variable unknown until the
-//   dep var's own var list resolves), subs — subscript-derivative
-//   letters seen on `name_sub` strings, seen — any derivative sighting.
+//   dep var's own var list resolves).
 interface DepEvidence {
   vars: string[];
   primed: boolean;
-  subs: string[];
-  seen: boolean;
 }
 const depEvidenceFor = (
   acc: Map<string, DepEvidence>,
   name: string,
 ): DepEvidence => {
-  const e = acc.get(name) ?? { vars: [], primed: false, subs: [], seen: false };
-  e.seen = true;
+  const e = acc.get(name) ?? { vars: [], primed: false };
   acc.set(name, e);
   return e;
 };
-// `u_t`, `u_{xx}`, `u_{xt}` — the PDE notation the user guide
-// documents: `name_sub` with an all-letter subscript of up to 3
-// variables reads as derivatives of `name` by each subscript letter.
-// Digits (`u_0`) and longer names (`u_max`) are ordinary variables.
-const SUB_DERIV_RE = /^([A-Za-z]+)_([a-zA-Z]{1,3})$/;
 const collectDepEvidence = (
   n: MathJson,
   acc: Map<string, DepEvidence>,
-  subDerivative: (name: string) => RegExpExecArray | null,
+  subscriptDerivatives: boolean,
 ): void => {
+  const notePartial = (name: string, vars: MathJson[]) => {
+    const e = depEvidenceFor(acc, name);
+    for (const v of vars)
+      if (isSymbolString(v) && !e.vars.includes(v)) e.vars.push(v);
+  };
   if (!isArray(n)) {
-    if (isSymbolString(n)) {
-      const m = subDerivative(n);
-      if (m) {
-        const e = depEvidenceFor(acc, m[1]);
-        for (const c of m[2]) if (!e.subs.includes(c)) e.subs.push(c);
-      }
-    }
+    const partial = subscriptDerivatives && isString(n) ? shorthandPartial(n) : null;
+    if (partial) notePartial(partial[0], partial.slice(1));
     return;
   }
   const h = head(n);
-  // D(f, v[, v…]) — `D(u,x,x)` is diff(u, x, x); repeated vars count once.
   if (h === 'D' && isString(n[1])) {
-    const e = depEvidenceFor(acc, n[1]);
-    for (const v of n.slice(2))
-      if (isString(v) && !e.vars.includes(v)) e.vars.push(v);
+    notePartial(n[1], n.slice(2));
+  } else if ((h === 'InvisibleOperator' || h === 'Multiply') && n.length === 3) {
+    const partial = partialDOperator(n[1]);
+    const body = isDelimiterGroup(n[2]) ? delimiterArgs(n[2]) : [n[2]];
+    if (partial && body.length === 1 && isSymbolString(body[0]))
+      notePartial(body[0], partial.vars);
   } else if (h === 'Prime' && isString(n[1])) {
     depEvidenceFor(acc, n[1]).primed = true;
   } else if (h === 'Derivative' && isString(n[1])) {
@@ -93,34 +87,16 @@ const collectDepEvidence = (
     for (const v of n.slice(2))
       if (isString(v) && !e.vars.includes(v)) e.vars.push(v);
   }
-  for (const c of n.slice(1)) collectDepEvidence(c, acc, subDerivative);
+  for (const c of n.slice(1)) collectDepEvidence(c, acc, subscriptDerivatives);
 };
 
-// Rewrite prime and subscript derivative notation for dependent
-// variables into D nodes, so the normalized equation is uniformly
-// `D(name, v, …)` / `Apply(Derivative(name,k), pt)` shaped.
+// Rewrite prime notation once the dependent variable's arguments are known.
 const rewriteDepNotation = (
   n: MathJson,
   ivars: (name: string) => string[] | undefined,
   issue: NormalizeCtx['issue'],
-  subDerivative: (name: string) => RegExpExecArray | null,
 ): MathJson => {
-  if (!isArray(n)) {
-    if (isSymbolString(n)) {
-      const m = subDerivative(n);
-      if (!m) return n;
-      const vs = ivars(m[1]);
-      if (vs === undefined) return n;
-      const extra = [...m[2]].filter((c) => !vs.includes(c));
-      if (extra.length > 0)
-        issue(
-          'error',
-          `${n} differentiates ${m[1]} by ${extra.join(', ')} — ${m[1]} is a function of (${vs.join(', ')})`,
-        );
-      return ['D', m[1], ...m[2]] as MathJson;
-    }
-    return n;
-  }
+  if (!isArray(n)) return n;
   if (head(n) === 'Prime' && isString(n[1])) {
     const vs = ivars(n[1]);
     if (vs !== undefined) {
@@ -138,7 +114,7 @@ const rewriteDepNotation = (
   }
   return [
     n[0],
-    ...n.slice(1).map((c) => rewriteDepNotation(c, ivars, issue, subDerivative)),
+    ...n.slice(1).map((c) => rewriteDepNotation(c, ivars, issue)),
   ] as MathJson;
 };
 
@@ -181,7 +157,7 @@ const icShapeOf = (
 export function solveMarkedStatement(
   kind: string,
   body: MathJson | undefined,
-  ctx: Pick<NormalizeCtx, 'norm' | 'issue' | 'isBoundValue'>,
+  ctx: Pick<NormalizeCtx, 'norm' | 'issue' | 'subscriptDerivatives'>,
 ): MathJson {
   // `\text{solve} eq \text{ for } cond` arrives as Comprehension(eq, cond)
   // — the cond supplies the domain (`x \in S`, `x > 0`) or the variable.
@@ -214,9 +190,7 @@ export function solveMarkedStatement(
   // sighting so `f(pt)=…` reads as an initial condition only when `f`
   // is one of the unknowns.
   const evidence = new Map<string, DepEvidence>();
-  const subDerivative = (name: string) =>
-    ctx.isBoundValue(name) ? null : SUB_DERIV_RE.exec(name);
-  for (const it of items) collectDepEvidence(it, evidence, subDerivative);
+  for (const it of items) collectDepEvidence(it, evidence, ctx.subscriptDerivatives);
   const specNames = new Set<string>();
   const specVars = new Map<string, string[]>();
   for (const it of items) {
@@ -242,7 +216,6 @@ export function solveMarkedStatement(
       return declared;
     }
     const vars = [...e.vars];
-    for (const c of e.subs) if (!vars.includes(c)) vars.push(c);
     if (vars.length === 0 && e.primed) vars.push('x');
     return vars;
   };
@@ -266,7 +239,7 @@ export function solveMarkedStatement(
   if (domain !== undefined)
     ctx.issue('note', `a \\text{for} domain only reads on \\text{solve} — ignored here`);
   const rewritten = eqs.map((e) =>
-    rewriteDepNotation(e, ivars, ctx.issue, subDerivative),
+    rewriteDepNotation(e, ivars, ctx.issue),
   );
   const eqsN =
     rewritten.length === 1

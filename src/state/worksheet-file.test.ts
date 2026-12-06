@@ -18,6 +18,16 @@ describe('worksheet files', () => {
     });
   });
 
+  it('preserves the worksheet’s opt-in for subscript derivatives', () => {
+    const cells = [{ id: 1, latex: 'u_{xy}=0' }];
+    const json = serializeWorksheet('Partials', cells, true);
+    expect(parseWorksheetFile(json)).toEqual({
+      name: 'Partials',
+      cells,
+      subscriptDerivatives: true,
+    });
+  });
+
   it('drops invalid cell records but accepts markdown in hand-written files', () => {
     expect(parseWorksheetFile(JSON.stringify({ cells: [
       { id: 7, latex: '## Safe', kind: 'markdown' },
