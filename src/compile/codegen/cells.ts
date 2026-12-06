@@ -315,12 +315,13 @@ export function compileCellInScope(
   let errorLine: number | undefined;
   const statementLines: number[] = [];
   const statements = parts
-    .map(({ out, dummyDefs, errs, line }) => {
+    .map(({ stmt, out, dummyDefs, errs, line }) => {
       if (errs.length > 0 && errorLine === undefined) errorLine = line;
       return {
         out,
         dummyDefs,
         line,
+        membershipTest: isHead(stmt, 'Element') || isHead(stmt, 'NotElement'),
         error:
           errs
             .map((e) => e.message)
@@ -335,7 +336,7 @@ export function compileCellInScope(
       statementLines.push(line);
       return true;
     })
-    .map(({ out, dummyDefs, error, line }) => ({
+    .map(({ out, dummyDefs, error, line, membershipTest }) => ({
       // The worker evals each statement as written, so the result
       // pipeline (doit -> simplify -> decreasing-degree order) is
       // emitted INTO the program — the generating-code block then shows exactly
@@ -358,6 +359,7 @@ export function compileCellInScope(
       ].join('\n'),
       ...(out.silent || out.declaration ? { silent: true } : {}),
       ...(out.declaration ? { declaration: true } : {}),
+      ...(membershipTest ? { membershipTest: true as const } : {}),
       ...(error !== undefined ? { error } : {}),
       // Line anchors only matter where an error points back at input.
       ...(error !== undefined ? { line } : {}),

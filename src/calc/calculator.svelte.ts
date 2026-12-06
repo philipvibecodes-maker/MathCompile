@@ -582,6 +582,8 @@ const evalStatement = (
   const repaired = repairBounds(stmt);
   if (repaired === null) return null;
   const h = headOf(repaired);
+  // Membership depends on the assumptions and values in the SymPy worksheet.
+  if (h === 'Element' || h === 'NotElement') return null;
   // `name = rhs` binds in this worksheet — evaluate the Assign so the
   // name resolves in the rows below, and show `name = value` like the
   // real engine's Eq display. Non-name lhs (x+1 = 2, (x,y) = …) falls

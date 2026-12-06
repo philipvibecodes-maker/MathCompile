@@ -221,6 +221,25 @@ test('let membership refines a previously displayed symbol for later solves', as
   await expect(code).not.toContainText('Contains(');
 });
 
+test('membership checks show true, false, or cannot determine', async () => {
+  test.setTimeout(120_000);
+  const latex = String.raw`\displaylines{x\in\mathbb{Z}\\ x\notin\mathbb{Z}\\
+    2\in\mathbb{Z}\\ \frac{1}{2}\in\mathbb{Z}\\
+    \text{let} y\in\mathbb{Z}\\ y\in\mathbb{Z}}`;
+  await cell(0).evaluate((el, input) => {
+    (el as { value: string }).value = input;
+  }, latex);
+  await setTarget('calculator');
+  await expect(page.locator('.engine-chip')).toContainText('SymPy ready', { timeout: 90_000 });
+  await expect(page.locator('.calc-text, .calc-math .mq-root-block')).toHaveText([
+    'Cannot determine membership',
+    'Cannot determine membership',
+    'True',
+    'False',
+    'True',
+  ]);
+});
+
 test('named Symbol assumptions reach SymPy and simplify subsequent expressions', async () => {
   test.setTimeout(120_000);
   await cell(0).evaluate((el) => {

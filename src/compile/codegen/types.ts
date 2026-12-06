@@ -69,6 +69,8 @@ export interface CalcStatement {
   /** The worker executes this statement without producing a result row.
    * Verbatim Python can still produce captured stdout. */
   silent?: boolean;
+  /** A membership query shows an unknown result if SymPy cannot decide it. */
+  membershipTest?: true;
   /** Silent math declarations still participate in the math-only snapshot cache. */
   declaration?: boolean;
   /** Set when the statement itself failed to emit — reported as an

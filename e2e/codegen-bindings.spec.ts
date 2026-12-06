@@ -27,7 +27,7 @@ for (const importAll of [true, false]) {
       { latex: 'E=2' },
       { latex: 'e^2', expected: /^e2$/ },
       { latex: 'Q=2' },
-      { latex: '3\\in\\mathbb{P}', expected: /^3∈.*Qprime/ },
+      { latex: '3\\in\\mathbb{P}', expected: /^Cannot determine membership$/ },
       { latex: 'x_{-}+x_{+}' },
       { latex: 'x_{-}-x_{+}', expected: /x.*x/ },
       { latex: '\\displaylines{A=\\begin{pmatrix}2&1\\\\1&2\\end{pmatrix}\\\\ \\det A}', expected: /^3$/ },
@@ -54,7 +54,7 @@ for (const importAll of [true, false]) {
       if (!c.expected) continue;
       const row = page.locator('.expr-row').nth(i);
       await expect(row.locator('.calc-rows')).not.toHaveClass(/pending/);
-      await expect(row.locator('.calc-math .mq-root-block').last()).toHaveText(c.expected);
+      await expect(row.locator('.calc-math .mq-root-block, .calc-text').last()).toHaveText(c.expected);
     }
     await expect(page.locator('.calc-rows .issue-error')).toHaveCount(0);
     await expect(page.locator('.calc-issues .issue-error')).toHaveCount(0);

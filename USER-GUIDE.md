@@ -266,7 +266,8 @@ example, `let a > 0` makes `a` positive. Assumptions affect later calculations
 without producing an answer row. Sign assumptions use `>`, `>=`,
 `<`, or `<=` with zero. A bare `a > 0` evaluates as a Boolean expression.
 Use `let x \in \mathbb{R}` to declare a real symbol or `let x \in \mathbb{Z}`
-for an integer. Bare membership evaluates as a set test.
+for an integer. Bare membership evaluates as a set test. The calculator
+shows “Cannot determine membership” when SymPy cannot decide it.
 
 For other SymPy symbol assumptions, type `let a`, open a `\text` block,
 and enter `is integer, not negative`. The LaTeX is

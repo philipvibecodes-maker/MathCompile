@@ -1249,6 +1249,9 @@ def _mc_run_cell(cell, ns):
                 res = _mc_plot_payload(val)
                 out.append({'ok': True, 'plot': res['plot'], 'code': res['code']})
                 continue
+            if stmt.get('membershipTest') and val is not sp.true and val is not sp.false:
+                out.append({'ok': True, 'text': 'Cannot determine membership'})
+                continue
             row = _mc_row(val)
             row['ok'] = True
             out.append(row)
