@@ -275,11 +275,8 @@ export function evaluate(
 }
 
 // The emitted program as one block — prelude, then each cell's decls
-// and statements in worksheet order (# cell markers only when more
-// than one cell contributed). The plumbing variant swaps expression
-// statements for their `e = ...` capture lines, mirroring the worker's
-// exec/eval split; a definition's display echoes the statement itself,
-// so its capture line is dropped even in the plumbing view.
+// and statements in worksheet order, with cell markers for a worksheet
+// prefix. Include the definitions needed to run the program on its own.
 export function shownPrograms(
   prog: CalcWorksheetProgram,
   rowCode?: (string | undefined)[],
@@ -584,24 +581,17 @@ const evalStatement = (
   const h = headOf(repaired);
   // Membership depends on the assumptions and values in the SymPy worksheet.
   if (h === 'Element' || h === 'NotElement') return null;
-  // `name = rhs` binds in this worksheet — evaluate the Assign so the
-  // name resolves in the rows below, and show `name = value` like the
-  // real engine's Eq display. Non-name lhs (x+1 = 2, (x,y) = …) falls
-  // through to plain evaluation.
-  if (
-    isArr(repaired) &&
-    (h === 'Assign' || h === 'Equal') &&
-    repaired.length === 3 &&
-    typeof repaired[1] === 'string'
-  ) {
-    const val = ce
-      .box(['Assign', repaired[1], addConstants(repaired[2], nextConst)] as never)
-      .evaluate()
-      .evaluate();
-    const valJson = val.json as MathJson;
-    if (hasError(valJson)) return null;
-    const latex = `${repaired[1]}=${resultLatex(ce, valJson)}`;
-    return latex === `${repaired[1]}=` ? null : { ok: true as const, latex };
+  if (isArr(repaired) && h === 'Assign') {
+    // Bind scalar targets for later rows in the cell without echoing them.
+    if (typeof repaired[1] === 'string')
+      ce.box(['Assign', repaired[1], addConstants(repaired[2], nextConst)] as never)
+        .evaluate();
+    return null;
+  }
+  if (h === 'Function' || (h === 'call' && isArr(repaired) && repaired[1] === 'Colon')) {
+    const declaredFns = new Set<string>();
+    collectDeclared(repaired, new Set(), declaredFns);
+    if (declaredFns.size > 0) return null;
   }
   // A second evaluate() resolves integrals nested inside an outer one —
   // CE's first pass only evaluates the outermost sign.

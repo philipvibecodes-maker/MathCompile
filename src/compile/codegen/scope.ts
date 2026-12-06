@@ -231,8 +231,7 @@ export class Scope {
    * worksheet-vs-cell lifetime as `decls`. */
   readonly kinds: {
     /** Assigned names whose value is a matrix (`A = [[..]]`, `B = A`) —
-     * usable as matrices by `.det()`/`.norm()` etc., and an Eq display
-     * for these collapses to literal False. */
+     * usable as matrices by `.det()`/`.norm()` and other matrix operations. */
     matrixNames: Set<string>;
     abstractMatrices: Set<string>;
     /** Assigned names whose value is a set (`A = \{1,2\}`) — later set

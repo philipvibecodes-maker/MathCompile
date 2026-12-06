@@ -267,7 +267,10 @@ without producing an answer row. Sign assumptions use `>`, `>=`,
 `<`, or `<=` with zero. A bare `a > 0` evaluates as a Boolean expression.
 Use `let x \in \mathbb{R}` to declare a real symbol or `let x \in \mathbb{Z}`
 for an integer. Bare membership evaluates as a set test. The calculator
-shows “Cannot determine membership” when SymPy cannot decide it.
+shows “Cannot determine membership” when SymPy cannot decide it. Use
+`let A\in\mathbb{R}^{2\times2}` to declare a symbolic 2 by 2 matrix for
+operations such as `\left\|A\right\|`. Bare matrix-space membership currently
+uses a placeholder and reports a diagnostic.
 
 For other SymPy symbol assumptions, type `let a`, open a `\text` block,
 and enter `is integer, not negative`. The LaTeX is

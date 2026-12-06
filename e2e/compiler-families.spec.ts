@@ -49,9 +49,10 @@ test('evaluates vector sums, tuple members, and a bound two-dimensional field', 
     String.raw`F=\begin{pmatrix}x^2\\y^2\end{pmatrix}`,
     String.raw`\nabla\cdot F`,
   ));
-  await expect(rows.nth(1)).toHaveText('32');
-  await expect(rows.nth(2)).toHaveText('21');
-  await expect(rows.nth(4)).toHaveText(/2x\+2y/);
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toHaveText('32');
+  await expect(rows.nth(1)).toHaveText('21');
+  await expect(rows.nth(2)).toHaveText(/2x\+2y/);
 });
 
 test('rejects conflicting initial conditions before solving', async () => {
@@ -69,10 +70,11 @@ test('evaluates callable assignments and keeps the full order of subscript deriv
     'k_a=2', String.raw`\text{dsolve}\frac{dy}{dx}=k_a y`,
     String.raw`\text{dsolve} \D_{xxx} z=0`,
   ));
-  await expect(rows.nth(3)).toHaveText('7');
-  await expect(rows.nth(5)).toHaveText('9');
-  await expect(rows.nth(7)).toContainText('2x');
-  await expect(rows.nth(8)).toContainText('C3');
+  await expect(rows).toHaveCount(4);
+  await expect(rows.nth(0)).toHaveText('7');
+  await expect(rows.nth(1)).toHaveText('9');
+  await expect(rows.nth(2)).toContainText('2x');
+  await expect(rows.nth(3)).toContainText('C3');
 });
 
 test('evaluates concrete-only methods and rejects non-vector field shapes', async () => {
@@ -86,8 +88,9 @@ test('evaluates concrete-only methods and rejects non-vector field shapes', asyn
     String.raw`\int I_2 dx`,
     String.raw`\nabla\times A`,
   ));
-  for (const i of [2, 4, 6]) await expect(rows.nth(i)).toHaveText('2');
-  await expect(rows.nth(7)).toHaveText('6');
-  await expect(rows.nth(8)).toContainText('E');
+  await expect(rows).toHaveCount(5);
+  for (const i of [0, 1, 2]) await expect(rows.nth(i)).toHaveText('2');
+  await expect(rows.nth(3)).toHaveText('6');
+  await expect(rows.nth(4)).toContainText('E');
   await expect(page.locator('.calc-issues')).toContainText('curl needs a 3-vector field');
 });

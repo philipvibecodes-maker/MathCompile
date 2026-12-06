@@ -550,21 +550,23 @@
       "desired": "",
       "notes": "",
       "lastLoaded": {
-        "at": "2026-12-06T06:20:25.159Z",
+        "at": "2026-12-06T09:30:12.720Z",
         "revision": "385f7c79544bd7d9b367c11e9a7ff88ddcb967da",
         "branch": "codex/bug-review-workflow",
         "setup": {
           "cells": [
             {
               "kind": "math",
-              "latex": "\\text{dsolve} y_{xxx}=0"
+              "latex": "\\text{dsolve} \\D_{xxx} y=0"
             }
           ],
           "target": "calculator",
           "importAll": true
         }
       },
-      "updatedAt": "2026-11-07T05:03:42.697Z"
+      "updatedAt": "2026-12-06T09:30:24.882Z",
+      "botMarkedResolved": true,
+      "humanVerifiedResolved": true
     },
     "CG-34": {
       "priority": "high",

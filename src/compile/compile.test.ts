@@ -2316,8 +2316,8 @@ describe('matrix-returning functions', () => {
       ),
     );
     const stmts = out.cells[1].statements.map((s) => s.code);
-    expect(stmts.some((s) => s.startsWith('a = diff(phi(x, y), x)\n'))).toBe(true);
-    expect(stmts.some((s) => s.startsWith('b = diff(phi(x, y), y)\n'))).toBe(true);
+    expect(stmts[0]).toBe('a = diff(phi(x, y), x)');
+    expect(stmts[1]).toBe('b = diff(phi(x, y), y)');
     expect(stmts[2]).toBe('_mc_display_value = clean_and_simplify(a.cross(b))');
   });
 

@@ -12,7 +12,7 @@ it('retains matrix, list and set kinds after tuple unpacking', () => {
     `(A,B)=(${matrix},${matrix})`, String.raw`\det B`,
     String.raw`(P,Q)=(\{1,2\},\{3,4\})`, String.raw`P\bullet Q`,
   ));
-  expect(result.cells[0].statements[0].code).toContain('Tuple(Matrix(u), Matrix(v))');
+  expect(result.cells[0].statements[0].code).toBe('u, v = [[1, 2, 3], [4, 5, 6]]');
   expect(result.cells[1].statements[0].code).toContain('Matrix(u).dot(Matrix(v))');
   expect(result.cells[3].statements[0].code).toContain('Determinant(B)');
   expect(result.cells[5].statements[0].code).toContain('P * Q');
@@ -21,7 +21,7 @@ it('retains matrix, list and set kinds after tuple unpacking', () => {
 it.each(['inverse', 'transpose', 'rref', 'adjugate'])('retains matrix-valued %s results', (word) => {
   for (const value of ['A', matrix]) {
     const result = compileCellsForCalc(cells(`A=${matrix}`, String.raw`B=\mathrm{${word}}(${value})`, String.raw`\det B`));
-    expect(result.cells[1].statements.at(-1)?.code).toContain('B, evaluate=False');
+    expect(result.cells[1].statements.at(-1)?.code).toMatch(/^B = /);
     expect(result.cells[2].statements[0]?.code).toContain('Determinant(B)');
   }
 });
@@ -62,6 +62,21 @@ it('converts raw list vectors for norm and keeps abstract norms and traces symbo
   expect(result.cells[3].statements[0]?.code).toContain('(Matrix([1, 2, 3])).norm()');
   expect(result.cells[4].statements[0]?.code).toContain('return Matrix([t, t**2, t**3])');
   expect(result.cells[5].statements[0]?.code).toContain('(f(2)).norm()');
+});
+
+it('uses let to declare a matrix shape before evaluating the norm in the same cell', () => {
+  const space = String.raw`A\in\mathbb{R}^{2\times2}`;
+  const norm = String.raw`\left\|A\right\|`;
+  const query = compileCellsForCalc(cells(block(space, norm))).cells[0];
+  expect(query.issues[0]?.message).toContain('MatrixSpace stub');
+
+  const declaration = compileCellsForCalc(cells(block(`let ${space}`, norm))).cells[0];
+  expect(declaration.issues).toEqual([]);
+  expect(declaration.defs).toContain('A = MatrixSymbol("A", 2, 2)');
+  expect(declaration.statements).toEqual([
+    { code: '', silent: true, declaration: true },
+    { code: '_mc_display_value = clean_and_simplify(sqrt(Trace(Adjoint(A) * A)))' },
+  ]);
 });
 
 it.each([

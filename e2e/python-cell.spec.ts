@@ -253,7 +253,7 @@ test('editing Python refreshes downstream math and marks its old result', async 
   await expect(updating).toHaveCount(0);
 });
 
-test('displaying a math function definition does not execute its body', async () => {
+test('a math function definition stays silent and runs its body only when called', async () => {
   test.setTimeout(120_000);
   await addPythonCell(page);
   await typePython(
@@ -268,10 +268,10 @@ test('displaying a math function definition does not execute its body', async ()
   await setTarget(page, 'calculator');
 
   const rows = page.locator('.expr-row').nth(2).locator('.calc-row');
-  await expect(rows).toHaveCount(4, { timeout: 90_000 });
-  await expect(rows.nth(1)).toContainText('0');
-  await expect(rows.nth(2)).toContainText('3');
-  await expect(rows.nth(3)).toContainText('1');
+  await expect(rows).toHaveCount(3, { timeout: 90_000 });
+  await expect(rows.nth(0)).toContainText('0');
+  await expect(rows.nth(1)).toContainText('3');
+  await expect(rows.nth(2)).toContainText('1');
 });
 
 test('a call above its python def flags the ordering note', async () => {

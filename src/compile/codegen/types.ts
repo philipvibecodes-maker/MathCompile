@@ -8,9 +8,6 @@ export interface StatementOut {
    * worker so the row displays `x = a1, a2, …`. Emitted verbatim (no
    * calcEval wrap) since the pipeline call is part of the line. */
   calcLines?: string[];
-  /** Display expression assembled into the same visible executable
-   * statement as `lines`; this is compiler-internal metadata only. */
-  display?: string;
   /** The statement produces a plot, not a value — the calc path must not
    * wrap its line in clean_and_simplify (the row carries sampled data). */
   plot?: boolean;

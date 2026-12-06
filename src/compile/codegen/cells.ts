@@ -353,9 +353,9 @@ export function compileCellInScope(
           ? calcCapture(out.lines.join('\n'))
           : out.calcLines !== undefined
             ? calcCapture(out.calcLines.join('\n'))
-            : out.display === undefined && !out.silent && out.lines.length === 1
+            : out.lines.length === 1
               ? calcCapture(calcEval(out.lines[0]))
-              : [...out.lines, ...(out.display === undefined ? [] : [calcCapture(calcEval(out.display))])].join('\n'),
+              : out.lines.join('\n'),
       ].join('\n'),
       ...(out.silent || out.declaration ? { silent: true } : {}),
       ...(out.declaration ? { declaration: true } : {}),

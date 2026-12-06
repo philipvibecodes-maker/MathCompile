@@ -169,7 +169,7 @@ describe('CG-02 protected generated names', () => {
       { json: ['Assign', 'clean_and_simplify', 9] },
       { json: ['Add', 'clean_and_simplify', 4] },
     ]);
-    expect(out.cells[0].statements[0].code).toContain('clean_and_simplify_ = Integer(9)\n');
+    expect(out.cells[0].statements[0].code).toContain('clean_and_simplify_ = Integer(9)');
     expect(out.cells[1].statements[0].code).toBe('_mc_display_value = clean_and_simplify(clean_and_simplify_ + 4)');
   });
 });
@@ -180,7 +180,7 @@ for (const importAll of [true, false]) {
   describe(`CG-02/16/21 bindings (importAll=${importAll})`, () => {
     it('separates user constants from SymPy constants and membership machinery', () => {
       const out = calc(['S=2', 'x\\in\\mathbb{R}', 'I=2', 'i^2', 'E=2', 'e^2', 'Q=2', 'p\\in\\mathbb{P}']);
-      expect(out.cells[0].statements[0].code).toContain(`S_ = ${sp}Integer(2)\n`);
+      expect(out.cells[0].statements[0].code).toContain(`S_ = ${sp}Integer(2)`);
       expect(out.cells[1].statements[0].code).toContain(`${sp}S.Reals`);
       expect(out.cells[3].statements[0].code).toContain(`${sp}I**2`);
       expect(out.cells[5].statements[0].code).toContain(`${sp}E**2`);
@@ -262,10 +262,7 @@ for (const importAll of [true, false]) {
 
     it('emits distinct parameter spellings consistently in signatures and bodies', () => {
       const out = compileCellsForCalc([{ json: ['Def', 'f', ['List', 'x_{-}', 'x_{+}'], ['Add', 'x_{-}', ['Negate', 'x_{+}']]] }], { importAll });
-      expect(out.cells[0].statements[0].code).toContain('def f(x_minus_, x_plus_):\n    return x_minus_ - x_plus_\n');
-      expect(out.cells[0].statements[0].code).toContain(
-        `${sp}Function("f")(${sp}Symbol("x_{-}"), ${sp}Symbol("x_{+}"))`,
-      );
+      expect(out.cells[0].statements[0].code).toBe('def f(x_minus_, x_plus_):\n    return x_minus_ - x_plus_');
     });
 
     it('retains undefined callables and rejects a later scalar replacement', () => {

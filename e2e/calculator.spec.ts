@@ -164,6 +164,12 @@ test('a cell evaluates in the context of the cells above it', async () => {
     exprRows.nth(1).locator('.calc-row').first(),
   ).toContainText('8');
 
+  const definition = exprRows.nth(0).locator('.calc-output');
+  await definition.getByLabel('Show generating code').check();
+  await expect(definition.locator('.calc-code')).toContainText('def g(x):');
+  await expect(definition.locator('.calc-code')).not.toContainText('_mc_display_value');
+  await expect(definition.locator('.calc-row')).toHaveCount(0);
+
   // Editing the def above re-evaluates the cell that uses it.
   await mf0.evaluate((el, v) => {
     (el as { value: string }).value = v;
@@ -180,10 +186,11 @@ test('local sum indices coexist with worksheet values and exact division', async
   await setTarget('calculator');
   await expect(page.locator('.engine-chip')).toContainText('SymPy ready', { timeout: 90_000 });
   const rows = page.locator('.calc-math .mq-root-block');
-  await expect(rows.nth(1)).toHaveText('6');
-  await expect(rows.nth(2).locator('.mq-numerator')).toHaveText('1');
-  await expect(rows.nth(2).locator('.mq-denominator')).toHaveText('3');
-  await expect(rows.nth(3)).toHaveText('0');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toHaveText('6');
+  await expect(rows.nth(1).locator('.mq-numerator')).toHaveText('1');
+  await expect(rows.nth(1).locator('.mq-denominator')).toHaveText('3');
+  await expect(rows.nth(2)).toHaveText('0');
 });
 
 test('mangled indices preserve nested bounds and stay visible to Python', async () => {

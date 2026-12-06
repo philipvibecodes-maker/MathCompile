@@ -55,19 +55,6 @@ function emitExprStatement(node: MathJson, emitter: StatementEmitter): Statement
   return { lines: [line] };
 }
 
-// `a = 5` shows `a = 5` — a fresh Symbol for the target renders the raw
-// name (`x_{1}` shows subscripted, not `x_1`). Matrix/set RHSs need
-// evaluate=False: Eq(Symbol, Matrix|FiniteSet) collapses to literal False.
-function assignDisplay(
-  sp: string,
-  name: string,
-  rhs: string,
-  matrixRhs = false,
-): string {
-  const uneval = matrixRhs ? ', evaluate=False' : '';
-  return `${sp}Eq(${sp}Symbol(${JSON.stringify(name)}), ${rhs}${uneval})`;
-}
-
 // Python cells are intentionally opaque to the TypeScript compiler. Enforce
 // the same immutable binding rule at the one place that knows their actual
 // namespace: the visible generated Python program.
@@ -156,19 +143,13 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
       });
       emitter.scope.commitDefinitions(members);
       const idents = members.map((m) => emitter.scope.ident(m)).join(', ');
-      const values = members.map((m, i) => {
-        const ident = emitter.scope.ident(m);
-        return kinds?.[i].list ? `${sp}Matrix(${ident})` : ident;
-      });
       return {
         lines: guardedBinding(
           emitter,
           members.map((m) => [m, emitter.scope.ident(m)] as const),
           [`${idents} = ${rhs}`],
         ),
-        display: `${sp}Eq(${sp}Tuple(${members
-          .map((m) => `${sp}Symbol(${JSON.stringify(m)})`)
-          .join(', ')}), ${sp}Tuple(${values.join(', ')}), evaluate=False)`,
+        declaration: true,
       };
     }
     const name = isStr(node[1]) ? node[1] : 'result';
@@ -192,23 +173,13 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
     }
     if (emitter.scope.errorCount > before) return { lines: [] };
     emitter.scope.commitDefinitions([name]);
-    // A python-list RHS binds a raw list (`u = [1, 2, 3]`), which
-    // Eq can't sympify — display it as the column vector the ops
-    // treat it as, unevaluated like other matrix/set RHSes.
     return {
       lines: guardedBinding(
         emitter,
         [[name, emitter.scope.ident(name)]],
         [`${emitter.scope.ident(name)} = ${rhs}`],
       ),
-      display: assignDisplay(
-        sp,
-        name,
-        value.list && !value.matrix
-          ? `${sp}Matrix(${emitter.scope.ident(name)})`
-          : emitter.scope.ident(name),
-        value.matrix || value.set || value.list,
-      ),
+      declaration: true,
     };
   }
   // `\text{def} f(x)` — a declaration without a body: f binds an
@@ -227,13 +198,7 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
         [[name, emitter.scope.ident(name)]],
         [`${emitter.scope.ident(name)} = ${sp}Function(${JSON.stringify(name)})`],
       ),
-      // Zero params: show `f` (the function itself), not `f()`.
-      display:
-        params.length === 0
-          ? `${sp}Function(${JSON.stringify(name)})`
-          : `${sp}Function(${JSON.stringify(name)})(${params
-              .map((p) => `${sp}Symbol(${JSON.stringify(p)})`)
-              .join(', ')})`,
+      declaration: true,
     };
   }
   if (h === 'Def') {
@@ -258,21 +223,13 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
     emitter.scope.claimFunction(name, params);
     emitter.scope.withBoundOnly(params, () => recordMatrixReturn(emitter, name, node[3]));
     emitter.scope.commitDefinitions([name]);
-    // Show only the signature. Re-evaluating the body for presentation can
-    // call stateful or numeric-only Python helpers before the user invokes f.
-    const display =
-      params.length === 0
-        ? `${sp}Function(${JSON.stringify(name)})()`
-        : `${sp}Function(${JSON.stringify(name)})(${params
-            .map((p) => `${sp}Symbol(${JSON.stringify(p)})`)
-            .join(', ')})`;
     return {
       lines: guardedBinding(
         emitter,
         [[name, emitter.scope.ident(name)]],
         [`def ${emitter.scope.ident(name)}(${idents}):`, `    return ${body}`],
       ),
-      display,
+      declaration: true,
     };
   }
   // `f: x ↦ body` — the colon names the lambda's result; bind it (like
@@ -308,7 +265,7 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
           [[name, emitter.scope.ident(name)]],
           [`${emitter.scope.ident(name)} = ${rhs}`],
         ),
-        display: assignDisplay(sp, name, emitter.scope.ident(name)),
+        declaration: true,
       };
     }
   }
@@ -334,7 +291,7 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
         [[name, emitter.scope.ident(name)]],
         [`${emitter.scope.ident(name)} = ${rhs}`],
       ),
-      display: assignDisplay(sp, name, emitter.scope.ident(name)),
+      declaration: true,
     };
   }
   // `\text{plot} <expr>` — the calculator's worker samples the value's
@@ -553,10 +510,13 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
     if (code.trim() === '') return { lines: [] };
     return { lines: [code], silent: true };
   }
-  if (h === 'Block' || h === 'WhereBlock')
+  if (h === 'Block' || h === 'WhereBlock') {
+    const parts = node.slice(1).map((s) => emitStatement(s, emitter));
     return {
-      lines: node.slice(1).flatMap((s) => emitStatement(s, emitter).lines),
+      lines: parts.flatMap((part) => part.lines),
+      declaration: parts.length > 0 && parts.every((part) => part.declaration),
     };
+  }
   return emitExprStatement(node, emitter);
 }
 
