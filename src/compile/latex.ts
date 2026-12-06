@@ -37,7 +37,8 @@ function readBraceArg(s: string, i: number): [string, number] | null {
   if (s[i] !== '{') return null;
   let depth = 0;
   for (let j = i; j < s.length; j++) {
-    if (s[j] === '{') depth++;
+    if (s[j] === '\\') j++;
+    else if (s[j] === '{') depth++;
     else if (s[j] === '}') {
       depth--;
       if (depth === 0) return [s.slice(i + 1, j), j + 1];
@@ -63,7 +64,9 @@ function rewriteOverUnder(s: string): string {
     const annotation = rewriteOverUnder(a[0]);
     const script = `${m[1] === 'under' ? '_' : '^'}{${annotation}}`;
     const body = rewriteOverUnder(b[0]);
-    out += body.includes(emptyBound)
+    const bareOperator = /^\\[a-zA-Z]+/.exec(body);
+    const missingBound = bareOperator && body.slice(bareOperator[0].length).startsWith(emptyBound);
+    out += missingBound
       ? body.replace(emptyBound, () => script)
       : /^[a-zA-Z0-9]$|^\\[a-zA-Z]+$/.test(body.trim())
         ? `${body}${script}`
@@ -79,22 +82,36 @@ const stripBigDelims = (s: string): string => s.replace(BIG_DELIM, '');
 function rewriteEvalBar(s: string): string {
   // Bare pipes only: skip \| escapes and pipes that are the delimiter
   // argument of a command (\right|, \left|, \middle|, \vert| …).
-  const scopes = [{ start: 0, pipes: [] as number[] }];
+  type Scope = { start: number; end: 'brace' | 'delim' | 'environment' | 'root'; pipes: number[] };
+  const scopes: Scope[] = [{ start: 0, end: 'root', pipes: [] }];
   const edits: [number, number, string][] = [];
-  const finish = (scope: (typeof scopes)[number]) => {
+  const finish = (scope: Scope) => {
     if (scope.pipes.length !== 1) return;
     const [pipe] = scope.pipes;
     if (!/^\s*[_^]\{/.test(s.slice(pipe + 1))) return;
+    if (s.slice(scope.start, pipe).trim() === '') return;
     edits.push([scope.start, 0, '\\left.'], [pipe, 1, '\\right|']);
   };
-  for (const match of s.matchAll(/\\[a-zA-Z]+\s*\|?|\\[^a-zA-Z]|[{}&|]/g)) {
+  const tokens = /\\begin\{(?:array|subarray|tabular|alignat|alignedat)\}\s*\{[^{}]*\}|\\(?:begin|end)\{[a-zA-Z*]+\}|\\(?:left|right|middle)(?![a-zA-Z])\s*(?:\\[a-zA-Z]+|\\.|[()[\]|.])|\\[a-zA-Z]+|\\[^a-zA-Z]|[{}()[\]&|]/g;
+  for (const match of s.matchAll(tokens)) {
     const token = match[0];
     const scope = scopes[scopes.length - 1];
-    if (token === '{') scopes.push({ start: match.index + 1, pipes: [] });
-    else if (token === '}' && scopes.length > 1) finish(scopes.pop()!);
-    else if (token === '&' || token === '\\\\') {
+    const next = match.index + token.length;
+    if (token.startsWith('\\begin{'))
+      scopes.push({ start: next, end: 'environment', pipes: [] });
+    else if (token.startsWith('\\end{')) {
+      if (scope.end === 'environment') finish(scopes.pop()!);
+    } else if (token === '{')
+      scopes.push({ start: next, end: 'brace', pipes: [] });
+    else if (token === '(' || token === '[' || token === '\\{' || token.startsWith('\\left'))
+      scopes.push({ start: next, end: 'delim', pipes: [] });
+    else if (token === '}') {
+      if (scope.end === 'brace') finish(scopes.pop()!);
+    } else if (token === ')' || token === ']' || token === '\\}' || token.startsWith('\\right')) {
+      if (scope.end === 'delim') finish(scopes.pop()!);
+    } else if (token === '&' || token === '\\\\') {
       finish(scope);
-      scope.start = match.index + token.length;
+      scope.start = next;
       scope.pipes = [];
     } else if (token === '|') scope.pipes.push(match.index);
   }
@@ -149,6 +166,8 @@ export const LATEX_RULES: LatexRule[] = [
       ['\\underset{x\\to0}{\\lim}', '\\lim_{x\\to0}'],
       ['\\overset{a}{b}', 'b^{a}'],
       ['\\underset{x}{\\lim_{ }}', '\\lim_{x}'],
+      ['\\underset{i}{a+b}', '\\left(a+b\\right)_{i}'],
+      ['\\overset{2}{xy}', '\\left(xy\\right)^{2}'],
     ],
   },
   {
@@ -182,6 +201,14 @@ export const LATEX_RULES: LatexRule[] = [
       ['\\frac{x|_{x=1}}{2}', '\\frac{\\left.x\\right|_{x=1}}{2}'],
       ['x\\\\y|_{y=1}', 'x\\\\\\left.y\\right|_{y=1}'],
       ['x&y|_{y=1}', 'x&\\left.y\\right|_{y=1}'],
+      ['2+(x|_{x=1})', '2+(\\left.x\\right|_{x=1})'],
+      ['\\sqrt{\\left(x+1|_{x=2}\\right)}', '\\sqrt{\\left(\\left.x+1\\right|_{x=2}\\right)}'],
+      ['\\pi|_{x=1}', '\\left.\\pi\\right|_{x=1}'],
+      ['\\left.x\\right|_{x=1}', '\\left.x\\right|_{x=1}'],
+      ['\\begin{pmatrix}x|_{x=1}&y|_{y=2}\\end{pmatrix}',
+        '\\begin{pmatrix}\\left.x\\right|_{x=1}&\\left.y\\right|_{y=2}\\end{pmatrix}'],
+      ['\\begin{array}{cc}x|_{x=1}&y\\end{array}',
+        '\\begin{array}{cc}\\left.x\\right|_{x=1}&y\\end{array}'],
       ['a|b', 'a|b'],
       ['a\\mid b', 'a\\mid b'],
     ],
