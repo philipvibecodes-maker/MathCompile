@@ -18,6 +18,7 @@ it.each([
   ['def ready(): return 7', String.raw`\mathrm{ready}()`, 'ready'],
   ['def f(): return 7', String.raw`\mathrm{f}()`, 'f'],
   ['def default(a=7): return a', String.raw`\mathrm{default}()`, 'default'],
+  ['# @latex \\mathcal{F}\ndef get_value(): return 7', String.raw`\mathcal{F}()`, 'get_value'],
 ])('emits zero-argument calls to %s', (source, latex, name) => {
   const result = compileCellsForCalc([
     { json: ['PythonSource', source], kind: 'python' },

@@ -92,3 +92,9 @@ it.each(['A^T', 'A^{-1}', String.raw`A^\dagger`])('supports concrete-only method
   const result = compileCellsForCalc(cells(`A=${matrix}`, `B=${value}`, String.raw`\mathrm{rank}(B)`));
   expect(result.cells[2].statements[0]?.code).toMatch(/\(B\)(?:\.as_explicit\(\))?\.rank\(\)/);
 });
+
+it('uses symbolic curl coordinates even when they are absent or bound to values', () => {
+  const result = compileCellsForCalc(cells('x=2', String.raw`\nabla\times[1,2,3]`));
+  const code = result.cells[1].statements[0]?.code;
+  for (const name of ['x', 'y', 'z']) expect(code).toContain(`Symbol("${name}")`);
+});
