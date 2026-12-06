@@ -2584,7 +2584,7 @@
           },
           "python": {
             "ok": true,
-            "program": "from sympy import *\n\n# cell 1\nA = FiniteSet(1, 2, 3)\n\n# cell 2\nx = Symbol(\"x\", real=True)\nwith assuming(Q.real(x)):\n    Contains(x, Interval(0, 5, left_open=True, right_open=True))",
+            "program": "from sympy import *\n\n# cell 1\nA = FiniteSet(1, 2, 3)\n\n# cell 2\nx = Symbol(\"x\")\nContains(x, Interval(0, 5, left_open=True, right_open=True))",
             "importLine": "from sympy import *",
             "cellLines": [
               [
@@ -2593,9 +2593,8 @@
               ],
               [
                 "from sympy import *",
-                "x = Symbol(\"x\", real=True)",
-                "with assuming(Q.real(x)):",
-                "    Contains(x, Interval(0, 5, left_open=True, right_open=True))"
+                "x = Symbol(\"x\")",
+                "Contains(x, Interval(0, 5, left_open=True, right_open=True))"
               ]
             ],
             "cellIssues": [
@@ -2861,7 +2860,7 @@
           },
           "python": {
             "ok": true,
-            "program": "import sympy as sp\n\n# cell 1\nA = sp.FiniteSet(1, 2, 3)\n\n# cell 2\nx = sp.Symbol(\"x\", real=True)\nwith sp.assuming(sp.Q.real(x)):\n    sp.Contains(x, sp.Interval(0, 5, left_open=True, right_open=True))",
+            "program": "import sympy as sp\n\n# cell 1\nA = sp.FiniteSet(1, 2, 3)\n\n# cell 2\nx = sp.Symbol(\"x\")\nsp.Contains(x, sp.Interval(0, 5, left_open=True, right_open=True))",
             "importLine": "import sympy as sp",
             "cellLines": [
               [
@@ -2870,9 +2869,8 @@
               ],
               [
                 "import sympy as sp",
-                "x = sp.Symbol(\"x\", real=True)",
-                "with sp.assuming(sp.Q.real(x)):",
-                "    sp.Contains(x, sp.Interval(0, 5, left_open=True, right_open=True))"
+                "x = sp.Symbol(\"x\")",
+                "sp.Contains(x, sp.Interval(0, 5, left_open=True, right_open=True))"
               ]
             ],
             "cellIssues": [
@@ -3563,12 +3561,12 @@
           },
           "python": {
             "ok": true,
-            "program": "from sympy import *\n\n# cell 1\na = 5\n\n# cell 2\na = Symbol(\"a\")\na + 1\n\n# cell 3\na = Symbol(\"a\")\ndef g(x):\n    return a * x\n\n# cell 4\ng = Symbol(\"g\")\ng * 4",
+            "program": "from sympy import *\n\n# cell 1\na = Integer(5)\n\n# cell 2\na = Symbol(\"a\")\na + 1\n\n# cell 3\na = Symbol(\"a\")\ndef g(x):\n    return a * x\n\n# cell 4\ng = Symbol(\"g\")\ng * 4",
             "importLine": "from sympy import *",
             "cellLines": [
               [
                 "from sympy import *",
-                "a = 5"
+                "a = Integer(5)"
               ],
               [
                 "from sympy import *",
@@ -3788,12 +3786,12 @@
           },
           "python": {
             "ok": true,
-            "program": "from sympy import *\n\n# cell 1\na = 5\n\n# cell 2\na = Symbol(\"a\")\na + 1\n\n# cell 3\na = Symbol(\"a\")\ndef g(x):\n    return a * x\n\n# cell 4\ng = Symbol(\"g\")\ng * 4",
+            "program": "from sympy import *\n\n# cell 1\na = Integer(5)\n\n# cell 2\na = Symbol(\"a\")\na + 1\n\n# cell 3\na = Symbol(\"a\")\ndef g(x):\n    return a * x\n\n# cell 4\ng = Symbol(\"g\")\ng * 4",
             "importLine": "from sympy import *",
             "cellLines": [
               [
                 "from sympy import *",
-                "a = 5"
+                "a = Integer(5)"
               ],
               [
                 "from sympy import *",
@@ -4013,12 +4011,12 @@
           },
           "python": {
             "ok": true,
-            "program": "import sympy as sp\n\n# cell 1\na = 5\n\n# cell 2\na = sp.Symbol(\"a\")\na + 1\n\n# cell 3\na = sp.Symbol(\"a\")\ndef g(x):\n    return a * x\n\n# cell 4\ng = sp.Symbol(\"g\")\ng * 4",
+            "program": "import sympy as sp\n\n# cell 1\na = sp.Integer(5)\n\n# cell 2\na = sp.Symbol(\"a\")\na + 1\n\n# cell 3\na = sp.Symbol(\"a\")\ndef g(x):\n    return a * x\n\n# cell 4\ng = sp.Symbol(\"g\")\ng * 4",
             "importLine": "import sympy as sp",
             "cellLines": [
               [
                 "import sympy as sp",
-                "a = 5"
+                "a = sp.Integer(5)"
               ],
               [
                 "import sympy as sp",
@@ -4238,12 +4236,12 @@
           },
           "python": {
             "ok": true,
-            "program": "import sympy as sp\n\n# cell 1\na = 5\n\n# cell 2\na = sp.Symbol(\"a\")\na + 1\n\n# cell 3\na = sp.Symbol(\"a\")\ndef g(x):\n    return a * x\n\n# cell 4\ng = sp.Symbol(\"g\")\ng * 4",
+            "program": "import sympy as sp\n\n# cell 1\na = sp.Integer(5)\n\n# cell 2\na = sp.Symbol(\"a\")\na + 1\n\n# cell 3\na = sp.Symbol(\"a\")\ndef g(x):\n    return a * x\n\n# cell 4\ng = sp.Symbol(\"g\")\ng * 4",
             "importLine": "import sympy as sp",
             "cellLines": [
               [
                 "import sympy as sp",
-                "a = 5"
+                "a = sp.Integer(5)"
               ],
               [
                 "import sympy as sp",

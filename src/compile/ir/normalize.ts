@@ -6,9 +6,10 @@ import {
   foldTotalD,
   hasTotalDMark,
   isDiffMark,
+  shorthandPartial,
   tdQuotient,
 } from './differentials';
-import { addNode, callNode, isNegateNode, isPowerNode, negateNode, powerNode } from './normalized';
+import { addNode, callableParameters, callNode, isNegateNode, isPowerNode, negateNode, powerNode } from './normalized';
 import {
   delimiterArgs,
   flattenSubscript,
@@ -18,6 +19,7 @@ import {
   isParenTuple,
   isSpacing,
   isString,
+  isSymbolString,
   isUnexpectedCommand,
   paramName,
   unquote,
@@ -339,8 +341,11 @@ export const NORMALIZE_RULES: NormalizeRule[] = [
     // decides the reading.
     why: 'statement-position Equal resolves to Assign/Def',
     when: (h, _node, ctx) => ctx.atStatement && h === 'Equal',
-    rewrite: (node, ctx) =>
-      normalizeStatementEqual(node, (n) => ctx.norm(n)),
+    rewrite: (node, ctx) => {
+      if (ctx.subscriptDerivatives && isString(node[1]) && shorthandPartial(node[1]))
+        return ['Equal', ...node.slice(1).map((n) => ctx.norm(n))];
+      return normalizeStatementEqual(node, (n) => ctx.norm(n));
+    },
   },
   {
     name: 'colon-def',
@@ -404,7 +409,7 @@ export const NORMALIZE_RULES: NormalizeRule[] = [
     // name rather than collapsing to the unmarked one.
     why: 'accent-decorated symbols mint a distinct suffixed name',
     when: (h, node) =>
-      ACCENT_SUFFIX[h] !== undefined && node.length >= 2,
+      Object.hasOwn(ACCENT_SUFFIX, h) && node.length >= 2,
     rewrite: (node, ctx) =>
       `${flattenSubscript(ctx.norm(node[1]))}_${ACCENT_SUFFIX[head(node) as string]}`,
   },
@@ -499,7 +504,7 @@ export const NORMALIZE_RULES: NormalizeRule[] = [
           firstNorm = ctx.norm(fn);
           const fnHead = head(firstNorm);
           if (
-            fnHead === 'Function' ||
+            callableParameters(firstNorm) !== undefined ||
             fnHead === 'Derivative' ||
             fnHead === 'InverseFunction'
           )
@@ -883,6 +888,9 @@ export const NORMALIZE_RULES: NormalizeRule[] = [
         ctx.issue('note', 'complex subscript — showing the base');
         return ctx.norm(node[1]);
       }
+      if (isSymbolString(node[1]) &&
+          (typeof node[2] === 'number' || /^[a-zA-Z0-9]$/.test(sub)))
+        return `${base}_${sub}`;
       return `${base}_{${sub}}`;
     },
   },
@@ -995,6 +1003,17 @@ export const NORMALIZE_RULES: NormalizeRule[] = [
     ],
   },
   {
+    name: 'assign-sign-subscript',
+    why: 'recover a signed subscript from the parser’s function-shaped assignment',
+    when: (h, node) => h === 'Assign' && (node[1] === 'Subminus' || node[1] === 'Subplus') &&
+      isArray(node[2]) && head(node[2]) === 'Function' &&
+      node[2].length === 3 && isSymbolString(node[2][2]),
+    rewrite: (node, ctx) => {
+      const fn = node[2] as MathJson[];
+      return ['Assign', ctx.norm([node[1], fn[2]]), ctx.norm(fn[1])];
+    },
+  },
+  {
     name: 'assign-chain',
     // `x := y := 5` — `:=>`-nested Assign isn't a value (codegen would
     // emit sp.Assign, which doesn't exist). Flatten to sequential
@@ -1061,6 +1080,12 @@ export const NORMALIZE_RULES: NormalizeRule[] = [
     when: (h, node) => h === 'InvisibleOperator' && node.length === 2,
     rewrite: (node, ctx) =>
       ctx.norm(node[1], ctx.atStatement, ctx.allowNothing),
+  },
+  {
+    name: 'dagger-superscript',
+    why: 'the parser can emit Superdagger directly for an editor-serialized dagger',
+    when: (h, node) => h === 'Superdagger' && node.length === 2,
+    rewrite: (node, ctx) => ['ConjugateTranspose', ctx.norm(node[1])],
   },
   {
     name: 'unit-power',
@@ -1142,6 +1167,11 @@ export function normalizeIR(
       // Non-canonical parse leaves `e` as a bare symbol; it is always
       // Euler's constant (sp.E), never a variable.
       if (node === 'e') return 'ExponentialE';
+      const partial = opts.subscriptDerivatives ? shorthandPartial(node) : null;
+      if (partial) {
+        pushIssue('note', `${node} is a partial derivative under this worksheet’s Subscript derivatives setting.`);
+        return ['D', ...partial];
+      }
       return node;
     }
     if (!isArray(node)) {
@@ -1175,7 +1205,8 @@ export function normalizeIR(
         .slice(1)
         .filter((c) => !(isArray(c) && head(c) === 'HorizontalSpacing')),
     ];
-    if (node.length === 1) return 'Nothing';
+    if (node.length === 1 && h !== 'List' && h !== 'Set' && h !== 'Tuple' &&
+        KNOWN_HEADS.has(h)) return 'Nothing';
 
     if (h === 'Error') {
       pushIssue('error', describeError(node));
@@ -1230,6 +1261,8 @@ export function normalizeIR(
     // the declaredFns pre-scan below see the chained-relation shape and
     // never mistake the nested form for an assignment.
     if (h === 'Equal') node = flattenEqual(node);
+    if (h === 'LetProperties' && atStatement)
+      return [h, normalize(node[1], false), node[2]];
     // `\text{plot} <stmt-expr>` — strip the marker before any other
     // statement rule sees the node; it binds the whole expression
     // (see splitPlotMark).
@@ -1290,6 +1323,7 @@ export function normalizeIR(
 
     const ctx: NormalizeCtx = {
       declaredFns,
+      subscriptDerivatives: opts.subscriptDerivatives ?? false,
       pyFns: opts.pyFns ?? NO_NAMES,
       pairTuple: opts.pairTuple ?? 'interval',
       atStatement,
@@ -1302,7 +1336,10 @@ export function normalizeIR(
     for (const rule of NORMALIZE_RULES) {
       if (!rule.when(h, node, ctx)) continue;
       const out = rule.rewrite(node, ctx);
-      if (out !== DECLINE) return out;
+      if (out !== DECLINE) {
+        if (atStatement) recordAssignment(out);
+        return out;
+      }
     }
 
     if (!KNOWN_HEADS.has(h)) {
@@ -1322,9 +1359,18 @@ export function normalizeIR(
       return powerNode(normalize(node[1], false), normalize(node[2], false));
     if (isNegateNode(node))
       return negateNode(normalize(node[1], false));
-    return [h, ...node.slice(1).map((n) => normalize(n, false))];
+    const out: MathJson = [h, ...node.slice(1).map((n) => normalize(n, false))];
+    if (atStatement) recordAssignment(out);
+    return out;
   };
 
+
+  const recordAssignment = (node: MathJson) => {
+    if (!isArray(node) || head(node) !== 'Assign') return;
+    const target = node[1];
+    if (isSymbolString(target) && callableParameters(node[2]) !== undefined)
+      declaredFns.add(target);
+  };
 
   const ir = normalize(json, true);
   return { ok: !issues.some((i) => i.severity === 'error'), ir, issues };

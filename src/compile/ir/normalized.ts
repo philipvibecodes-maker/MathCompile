@@ -63,3 +63,12 @@ export const isDefNode = (node: MathJson | undefined): node is DefNode =>
   isListNode(node[2]) && node[2].slice(1).every((param) => typeof param === 'string');
 export const isPythonSourceNode = (node: MathJson | undefined): node is PythonSourceNode =>
   hasOperands(node, 'PythonSource', 2) && typeof node[1] === 'string';
+
+
+// Callable values which survive assignment as SymPy lambdas.
+export function callableParameters(node: MathJson): MathJson[] | undefined {
+  if (!Array.isArray(node)) return undefined;
+  if (node[0] === 'Function') return node.slice(2);
+  if (node[0] === 'call' && node[1] === 'Ring' && node.length === 4) return ['x'];
+  return undefined;
+}

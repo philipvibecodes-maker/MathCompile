@@ -164,6 +164,12 @@ test('a cell evaluates in the context of the cells above it', async () => {
     exprRows.nth(1).locator('.calc-row').first(),
   ).toContainText('8');
 
+  const definition = exprRows.nth(0).locator('.calc-output');
+  await definition.getByLabel('Show generating code').check();
+  await expect(definition.locator('.calc-code')).toContainText('def g(x):');
+  await expect(definition.locator('.calc-code')).not.toContainText('_mc_display_value');
+  await expect(definition.locator('.calc-row')).toHaveCount(0);
+
   // Editing the def above re-evaluates the cell that uses it.
   await mf0.evaluate((el, v) => {
     (el as { value: string }).value = v;
@@ -171,6 +177,90 @@ test('a cell evaluates in the context of the cells above it', async () => {
   await expect(
     exprRows.nth(1).locator('.calc-row').first(),
   ).toContainText('12');
+});
+
+test('local sum indices coexist with worksheet values and exact division', async () => {
+  test.setTimeout(120_000);
+  const input = String.raw`\displaylines{x=3\\\sum_{x=1}^{x}x\\\frac{1}{x}\\\left.x\right|_{0}^{1}}`;
+  await cell(0).evaluate((el, latex) => { (el as { value: string }).value = latex; }, input);
+  await setTarget('calculator');
+  await expect(page.locator('.engine-chip')).toContainText('SymPy ready', { timeout: 90_000 });
+  const rows = page.locator('.calc-math .mq-root-block');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toHaveText('6');
+  await expect(rows.nth(1).locator('.mq-numerator')).toHaveText('1');
+  await expect(rows.nth(1).locator('.mq-denominator')).toHaveText('3');
+  await expect(rows.nth(2)).toHaveText('0');
+});
+
+test('mangled indices preserve nested bounds and stay visible to Python', async () => {
+  test.setTimeout(120_000);
+  const input = String.raw`\displaylines{\sum_{i=1}^{3}\left(i+\sum_{i=1}^{i}i\right)\\\min_{i=1}^{3}2\\\min_{j=1}^{3}j^2\\i^2}`;
+  await cell(0).evaluate((el, latex) => { (el as { value: string }).value = latex; }, input);
+  await setTarget('calculator');
+  await expect(page.locator('.engine-chip')).toContainText('SymPy ready', { timeout: 90_000 });
+  const rows = page.locator('.calc-math .mq-root-block');
+  await expect(rows.nth(0)).toHaveText('16');
+  await expect(rows.nth(1)).toHaveText('2');
+  await expect(rows.nth(2)).toHaveText('1');
+  await expect(rows.nth(3)).toHaveText('−1');
+
+  await page.locator('.add-python').click();
+  await page.locator('textarea.py-input').fill('print(_i.is_Dummy)');
+  await expect(page.locator('.calc-stdout')).toHaveText('True');
+});
+
+test('let membership refines a previously displayed symbol for later solves', async () => {
+  test.setTimeout(120_000);
+  const inputs = ['x', String.raw`\text{let} x\in\mathbb{Z}`, String.raw`\text{solve} x^2=2,x`];
+  for (const [i, latex] of inputs.entries()) {
+    if (i > 0) await page.locator('.add-expr').click();
+    await cell(i).evaluate((el, value) => { (el as { value: string }).value = value; }, latex);
+  }
+  await setTarget('calculator');
+  await expect(page.locator('.engine-chip')).toContainText('SymPy ready', { timeout: 90_000 });
+  await expect(page.locator('.expr-row').nth(2).locator('.calc-math .mq-root-block')).toContainText('∅');
+  const declaration = page.locator('.expr-row').nth(1).locator('.calc-output');
+  await expect(declaration.locator('.calc-row')).toHaveCount(0);
+  await declaration.getByLabel('Show generating code').check();
+  const code = declaration.locator('.calc-code');
+  await expect(code).toContainText('x = Symbol("x", integer=True)');
+  await expect(code).not.toContainText('Contains(');
+});
+
+test('membership checks show true, false, or cannot determine', async () => {
+  test.setTimeout(120_000);
+  const latex = String.raw`\displaylines{x\in\mathbb{Z}\\ x\notin\mathbb{Z}\\
+    2\in\mathbb{Z}\\ \frac{1}{2}\in\mathbb{Z}\\
+    \text{let} y\in\mathbb{Z}\\ y\in\mathbb{Z}}`;
+  await cell(0).evaluate((el, input) => {
+    (el as { value: string }).value = input;
+  }, latex);
+  await setTarget('calculator');
+  await expect(page.locator('.engine-chip')).toContainText('SymPy ready', { timeout: 90_000 });
+  await expect(page.locator('.calc-text, .calc-math .mq-root-block')).toHaveText([
+    'Cannot determine membership',
+    'Cannot determine membership',
+    'True',
+    'False',
+    'True',
+  ]);
+});
+
+test('named Symbol assumptions reach SymPy and simplify subsequent expressions', async () => {
+  test.setTimeout(120_000);
+  await cell(0).evaluate((el) => {
+    (el as { value: string }).value = String.raw`\text{let}a\text{is integer, not negative}`;
+  });
+  await page.locator('.add-expr').click();
+  await cell(1).evaluate((el) => {
+    (el as { value: string }).value = String.raw`\sqrt{a^2}`;
+  });
+  await setTarget('calculator');
+  await expect(page.locator('.engine-chip')).toContainText('SymPy ready', { timeout: 90_000 });
+  const result = page.locator('.expr-row').nth(1).locator('.calc-math .mq-root-block');
+  await expect(result).toHaveText('a');
+  await expect(page.locator('.expr-row').first().locator('.calc-row')).toHaveCount(0);
 });
 
 test('prior cells fold by default in the generating-code block', async () => {
@@ -234,6 +324,30 @@ test('a failing statement reports the error in the input column', async () => {
   await expect(issues).toBeVisible();
   await expect(issues).toContainText('missing argument');
   await expect(page.locator('.cell-output .calc-issues')).toHaveCount(0);
+});
+
+test('a short answer and an error reserve the same output height', async () => {
+  test.setTimeout(120_000);
+  await setTarget('calculator');
+  const mf = cell(0);
+  const output = page.locator('.calc-output').first();
+  const enter = (latex: string) =>
+    mf.evaluate((el, value) => { (el as { value: string }).value = value; }, latex);
+  const height = () => output.evaluate((el) => el.getBoundingClientRect().height);
+
+  await enter('2+2');
+  await expect(page.locator('.engine-chip')).toContainText('SymPy ready', { timeout: 90_000 });
+  await expect(output.locator('.calc-math .mq-root-block')).toHaveText('4');
+  await expect(output.locator('.calc-rows')).not.toHaveClass(/pending/);
+  const answerHeight = await height();
+
+  await enter('I_2+I_3');
+  await expect(output.locator('.issue-error')).toBeVisible();
+  expect(await height()).toBe(answerHeight);
+
+  await enter('2+2');
+  await expect(output.locator('.calc-math .mq-root-block')).toHaveText('4');
+  expect(await height()).toBe(answerHeight);
 });
 
 test('indefinite integral shows the constant of integration last', async () => {
@@ -316,38 +430,26 @@ test('show generating code toggle reveals the cell program in one block', async 
   await expect(calcRows).not.toHaveClass(/pending/);
   await expect(page.locator('.calc-code')).toHaveCount(0);
 
-  // Per-cell toggle pinned to the output cell's top-right corner.
+  // The toggle stays in the output cell’s top-right corner.
   const output0 = page.locator('.calc-output').first();
   const toggle = output0.getByLabel('Show generating code');
   await expect(toggle).toBeVisible();
   await toggle.check();
 
-  // One consolidated block at the end of the cell: the emitted program —
-  // symbol decl then the bare expression. The `e = ...` display plumbing
-  // sits behind the settings menu's checkbox.
+  // One consolidated block at the end of the cell: exactly the emitted
+  // program, including its visible result-capture assignment.
   const code = output0.locator('.calc-code');
   await expect(code).toHaveCount(1);
   await expect(code).toContainText('Symbol("x")');
   await expect(code).toContainText('x + 1');
-  await expect(code).not.toContainText('e = ');
+  await expect(code).toContainText('_mc_display_value = clean_and_simplify(');
   await expect(code.locator('.tok-call').first()).toBeAttached();
   await expect(code.locator('.tok-str').first()).toBeAttached();
-  // The block sits after every result row.
-  await expect(
-    code.locator('xpath=preceding-sibling::*').last(),
-  ).toHaveClass(/calc-row/);
-
-  await page.locator('.settings-btn').click();
-  await page
-    .locator('.settings-menu')
-    .getByLabel('display plumbing')
-    .check();
-  await expect(code).toContainText('e = clean_and_simplify(');
-  await page
-    .locator('.settings-menu')
-    .getByLabel('display plumbing')
-    .uncheck();
-  await page.locator('.settings-backdrop').click();
+  const answerBox = await calcRows.boundingBox();
+  const toggleBox = await toggle.boundingBox();
+  const codeBox = await code.boundingBox();
+  expect(toggleBox!.y).toBeLessThan(answerBox!.y + answerBox!.height);
+  expect(codeBox!.y).toBeGreaterThanOrEqual(answerBox!.y + answerBox!.height);
 
   // A second cell's output is unaffected — the toggle is per cell.
   await page.locator('.add-expr').click();

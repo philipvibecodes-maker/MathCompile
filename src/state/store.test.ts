@@ -260,14 +260,31 @@ describe('app store', () => {
     ]);
   });
 
+  it('a markdown cell stays outside compilation and round-trips through storage', () => {
+    const { map } = stubStorage();
+    const s = new AppStore();
+    const id = s.addMarkdownCell();
+    s.setLatex(id, '# Derivation\nThis is **explanation**, not code.');
+    expect(s.cells[1]).toMatchObject({ kind: 'markdown', json: undefined });
+    flushPendingCells();
+    expect(storedWorkbook(map).sheets[0].cells[1]).toEqual({
+      id,
+      latex: '# Derivation\nThis is **explanation**, not code.',
+      kind: 'markdown',
+    });
+    const again = new AppStore();
+    expect(again.cells[1]).toMatchObject({ kind: 'markdown', json: undefined });
+  });
+
   it('importWorksheet keeps imported cell kinds', () => {
     stubStorage();
     const s = new AppStore();
     s.importWorksheet('Imported', [
       { id: 1, latex: 'z' },
       { id: 2, latex: 'def f(x): return x', kind: 'python' },
+      { id: 3, latex: '# Notes', kind: 'markdown' },
     ]);
-    expect(s.cells.map((c) => c.kind)).toEqual(['math', 'python']);
+    expect(s.cells.map((c) => c.kind)).toEqual(['math', 'python', 'markdown']);
   });
 
   it('worksheetSnapshot carries cell kind for export', () => {

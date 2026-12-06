@@ -13,42 +13,24 @@ import {
 } from './shapes';
 import type { MathJson } from './types';
 
-// f(x, y) shape: lowercase-ish head applied to bare symbols. Canonical CE
-// encodes application as ["name", arg1, ...]; non-canonical parses give
-// InvisibleOperator("name", Delimiter(args...)) — both resolve to a Def.
-function functionDefShape(
-  node: MathJson,
-): { name: string; params: string[] } | null {
-  if (!isArray(node) || node.length < 2) return null;
-  // A builtin or structural head applied to symbols is an application,
-  // not a def: `\frac{dN}{dt} = rN`, `|x| = cases`, and `sp = 5` (CE reads
-  // `sp` as juxtaposed s·p) must stay equations — they would otherwise
-  // `def D(N, t)` / `def Abs(x)` / `def InvisibleOperator(s, p)` and
-  // shadow SymPy.
-  if (
-    isSymbolString(node[0]) &&
-    !KNOWN_HEADS.has(node[0]) &&
-    node[0] !== 'call' &&
-    node[0] !== 'InvisibleOperator'
-  ) {
-    const params = node.slice(1);
-    // `D` is CE's derivative operator head (\dot{x}, \frac{dy}{dx}) —
-    // `D(x,t) = rhs` is an ODE equation, never `def D(x,t)`.
-    if (node[0] !== 'D' && params.every(isSymbolString))
-      return { name: node[0], params };
-  }
-  if (head(node) === 'InvisibleOperator' && node.length === 3) {
-    const [, fn, delim] = node;
-    if (
-      isSymbolString(fn) &&
-      !KNOWN_HEADS.has(fn) &&
-      isDelimiterGroup(delim)
-    ) {
-      const params = delimiterArgs(delim);
-      if (params.every(isSymbolString)) return { name: fn, params };
-    }
-  }
+// CE can produce either juxtaposition with a parenthesized argument
+// list or an already-applied head for the same input.
+export function namedApplication(node: MathJson): { name: string; args: MathJson[] } | null {
+  if (!isArray(node)) return null;
+  if (head(node) === 'InvisibleOperator' && node.length === 3 &&
+      isSymbolString(node[1]) && isDelimiterGroup(node[2]))
+    return { name: node[1], args: delimiterArgs(node[2]) };
+  if (isSymbolString(node[0]) && !KNOWN_HEADS.has(node[0]) &&
+      node[0] !== "D" && node[0] !== "call" && node[0] !== 'InvisibleOperator')
+    return { name: node[0], args: node.slice(1) };
   return null;
+}
+
+function functionDefShape(node: MathJson): { name: string; params: string[] } | null {
+  const call = namedApplication(node);
+  return call && !KNOWN_HEADS.has(call.name) && call.args.every(isSymbolString)
+    ? { name: call.name, params: call.args }
+    : null;
 }
 
 // `\text{def}` arrives as a text literal 'def' — the statement-level
@@ -102,7 +84,7 @@ export function defMarkedShape(
   const rest = node.slice(2);
   if (rest.length === 1 && isSymbolString(rest[0]))
     return { name: rest[0], params: [] };
-  return functionDefShape(['InvisibleOperator', ...rest] as MathJson[]);
+  return functionDefShape(rest.length === 1 ? rest[0] : ['InvisibleOperator', ...rest]);
 }
 
 // Heads that read as an adjacent-pair chain when nested or multi-arg:
@@ -242,6 +224,10 @@ export function normalizeStatementEqual(
         : ['Assign', lhsN, rhsN];
     };
     if (isSymbolString(lhs)) return mkAssign(lhs);
+    if (isArray(lhs) && ['Subscript', 'Subplus', 'Subminus'].includes(head(lhs) ?? '')) {
+      const target = normalizeExpr(lhs);
+      if (isSymbolString(target)) return mkAssign(target);
+    }
     // x' = rhs / x'' = rhs — a primed-variable assignment, not a
     // `def Prime(x)` (functionDefShape would match the Prime(x) shape).
     if (

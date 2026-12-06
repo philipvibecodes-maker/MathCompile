@@ -37,7 +37,8 @@ function readBraceArg(s: string, i: number): [string, number] | null {
   if (s[i] !== '{') return null;
   let depth = 0;
   for (let j = i; j < s.length; j++) {
-    if (s[j] === '{') depth++;
+    if (s[j] === '\\') j++;
+    else if (s[j] === '{') depth++;
     else if (s[j] === '}') {
       depth--;
       if (depth === 0) return [s.slice(i + 1, j), j + 1];
@@ -60,10 +61,16 @@ function rewriteOverUnder(s: string): string {
     // Fill an empty bound on the body first — \lim serializes as
     // \lim_{ } now, and \lim_{ }_{x\to0} is an unparseable double bound.
     const emptyBound = m[1] === 'under' ? '_{ }' : '^{ }';
-    const bound = m[1] === 'under' ? `_{${a[0]}}` : `^{${a[0]}}`;
-    out += b[0].includes(emptyBound)
-      ? b[0].replace(emptyBound, bound)
-      : `${b[0]}${bound}`;
+    const annotation = rewriteOverUnder(a[0]);
+    const script = `${m[1] === 'under' ? '_' : '^'}{${annotation}}`;
+    const body = rewriteOverUnder(b[0]);
+    const bareOperator = /^\\[a-zA-Z]+/.exec(body);
+    const missingBound = bareOperator && body.slice(bareOperator[0].length).startsWith(emptyBound);
+    out += missingBound
+      ? body.replace(emptyBound, () => script)
+      : /^[a-zA-Z0-9]$|^\\[a-zA-Z]+$/.test(body.trim())
+        ? `${body}${script}`
+        : `\\left(${body}\\right)${script}`;
     rest = rest.slice(b[1]);
   }
   return out + rest;
@@ -75,17 +82,43 @@ const stripBigDelims = (s: string): string => s.replace(BIG_DELIM, '');
 function rewriteEvalBar(s: string): string {
   // Bare pipes only: skip \| escapes and pipes that are the delimiter
   // argument of a command (\right|, \left|, \middle|, \vert| …).
-  const pipes = [...s.matchAll(/\|/g)].filter((m) => {
-    const before = s.slice(0, m.index);
-    if (before.endsWith('\\')) return false;
-    if (/\\[a-zA-Z]+$/.test(before)) return false;
-    return true;
-  });
-  if (pipes.length !== 1) return s;
-  const i = pipes[0].index;
-  const rest = s.slice(i + 1);
-  if (!/^\s*[_^]\{/.test(rest)) return s;
-  return `\\left.${s.slice(0, i)}\\right|${rest}`;
+  type Scope = { start: number; end: 'brace' | 'delim' | 'environment' | 'root'; pipes: number[] };
+  const scopes: Scope[] = [{ start: 0, end: 'root', pipes: [] }];
+  const edits: [number, number, string][] = [];
+  const finish = (scope: Scope) => {
+    if (scope.pipes.length !== 1) return;
+    const [pipe] = scope.pipes;
+    if (!/^\s*[_^]\{/.test(s.slice(pipe + 1))) return;
+    if (s.slice(scope.start, pipe).trim() === '') return;
+    edits.push([scope.start, 0, '\\left.'], [pipe, 1, '\\right|']);
+  };
+  const tokens = /\\begin\{(?:array|subarray|tabular|alignat|alignedat)\}\s*\{[^{}]*\}|\\(?:begin|end)\{[a-zA-Z*]+\}|\\(?:left|right|middle)(?![a-zA-Z])\s*(?:\\[a-zA-Z]+|\\.|[()[\]|.])|\\[a-zA-Z]+|\\[^a-zA-Z]|[{}()[\]&|]/g;
+  for (const match of s.matchAll(tokens)) {
+    const token = match[0];
+    const scope = scopes[scopes.length - 1];
+    const next = match.index + token.length;
+    if (token.startsWith('\\begin{'))
+      scopes.push({ start: next, end: 'environment', pipes: [] });
+    else if (token.startsWith('\\end{')) {
+      if (scope.end === 'environment') finish(scopes.pop()!);
+    } else if (token === '{')
+      scopes.push({ start: next, end: 'brace', pipes: [] });
+    else if (token === '(' || token === '[' || token === '\\{' || token.startsWith('\\left'))
+      scopes.push({ start: next, end: 'delim', pipes: [] });
+    else if (token === '}') {
+      if (scope.end === 'brace') finish(scopes.pop()!);
+    } else if (token === ')' || token === ']' || token === '\\}' || token.startsWith('\\right')) {
+      if (scope.end === 'delim') finish(scopes.pop()!);
+    } else if (token === '&' || token === '\\\\') {
+      finish(scope);
+      scope.start = next;
+      scope.pipes = [];
+    } else if (token === '|') scope.pipes.push(match.index);
+  }
+  finish(scopes[0]);
+  for (const [at, length, insert] of edits.sort(([a], [b]) => b - a))
+    s = s.slice(0, at) + insert + s.slice(at + length);
+  return s;
 }
 
 // The (?![a-zA-Z]) guard keeps longer command names like \antidx
@@ -133,6 +166,8 @@ export const LATEX_RULES: LatexRule[] = [
       ['\\underset{x\\to0}{\\lim}', '\\lim_{x\\to0}'],
       ['\\overset{a}{b}', 'b^{a}'],
       ['\\underset{x}{\\lim_{ }}', '\\lim_{x}'],
+      ['\\underset{i}{a+b}', '\\left(a+b\\right)_{i}'],
+      ['\\overset{2}{xy}', '\\left(xy\\right)^{2}'],
     ],
   },
   {
@@ -163,6 +198,17 @@ export const LATEX_RULES: LatexRule[] = [
     tests: [
       ["f'|_{x=a}", "\\left.f'\\right|_{x=a}"],
       ['x|_{1}^{2}', '\\left.x\\right|_{1}^{2}'],
+      ['\\frac{x|_{x=1}}{2}', '\\frac{\\left.x\\right|_{x=1}}{2}'],
+      ['x\\\\y|_{y=1}', 'x\\\\\\left.y\\right|_{y=1}'],
+      ['x&y|_{y=1}', 'x&\\left.y\\right|_{y=1}'],
+      ['2+(x|_{x=1})', '2+(\\left.x\\right|_{x=1})'],
+      ['\\sqrt{\\left(x+1|_{x=2}\\right)}', '\\sqrt{\\left(\\left.x+1\\right|_{x=2}\\right)}'],
+      ['\\pi|_{x=1}', '\\left.\\pi\\right|_{x=1}'],
+      ['\\left.x\\right|_{x=1}', '\\left.x\\right|_{x=1}'],
+      ['\\begin{pmatrix}x|_{x=1}&y|_{y=2}\\end{pmatrix}',
+        '\\begin{pmatrix}\\left.x\\right|_{x=1}&\\left.y\\right|_{y=2}\\end{pmatrix}'],
+      ['\\begin{array}{cc}x|_{x=1}&y\\end{array}',
+        '\\begin{array}{cc}\\left.x\\right|_{x=1}&y\\end{array}'],
       ['a|b', 'a|b'],
       ['a\\mid b', 'a\\mid b'],
     ],

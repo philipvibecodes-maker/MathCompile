@@ -102,3 +102,26 @@ test('smart mode preference survives reload', async () => {
   await page.waitForSelector('math-field');
   await expect(page.locator('.option-checkbox input')).not.toBeChecked();
 });
+
+test('a stale tab cannot overwrite the saved output target', async () => {
+  const [staleTab] = await Promise.all([
+    page.waitForEvent('popup'),
+    page.evaluate(() => { window.open(location.href); }),
+  ]);
+  try {
+    const target = page.locator('.col-head-right > .target-select select');
+    const staleTarget = staleTab.locator('.col-head-right > .target-select select');
+    await expect(staleTarget).toHaveValue('latex');
+    await target.selectOption('calculator');
+    await expect(target).toHaveValue('calculator');
+
+    await staleTab.locator('.option-checkbox input').uncheck();
+    await staleTab.waitForFunction(() =>
+      localStorage.getItem('mathcompile-prefs')?.includes('"smartMode":false'),
+    );
+    await page.reload();
+    await expect(target).toHaveValue('calculator');
+  } finally {
+    await staleTab.close();
+  }
+});

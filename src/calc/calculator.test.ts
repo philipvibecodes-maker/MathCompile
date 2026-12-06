@@ -18,7 +18,10 @@ const calcAll = (...latexs: string[]) =>
 // The calc pipeline wraps every evaluated expression — expectations
 // spell the inner emitted expression; F() applies the worker's
 // clean_and_simplify wrap.
-const F = (e: string) => `clean_and_simplify(${e})`;
+const F = (e: string) => `_mc_display_value = clean_and_simplify(${e})`;
+
+const withDummies = (code: string, ...names: string[]) =>
+  [...names.map((name) => `_${name} = sp.Dummy("${name}")`), F(code)].join('\n');
 
 describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
   it('compiles an expression to a prelude + one eval statement', () => {
@@ -31,18 +34,18 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
       expect.stringContaining('def clean_and_simplify'),
       'x = sp.Symbol("x")',
     ]);
-    expect(prog.statements).toEqual([{ code: F('x + 1'), display: undefined }]);
+    expect(prog.statements).toEqual([{ code: F('x + 1') }]);
   });
 
   it('emits per-statement rows for multi-line cells', () => {
     const prog = calc('1+1\\\\ 2+3');
     expect(prog.statements).toEqual([
-      { code: F('1 + 1'), display: undefined },
-      { code: F('2 + 3'), display: undefined },
+      { code: F('1 + 1') },
+      { code: F('2 + 3') },
     ]);
   });
 
-  it('gives an assignment a display equation', () => {
+  it('executes an assignment without capturing a result', () => {
     const prog = calc('a = 5');
     // Assignments bind a python name — no Symbol def is emitted.
     expect(prog.prelude).toEqual([
@@ -50,48 +53,48 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
       expect.stringContaining('def clean_and_simplify'),
     ]);
     expect(prog.statements).toEqual([
-      { code: 'a = 5', display: F('sp.Eq(sp.Symbol("a"), 5)'), defines: true },
+      { code: 'a = sp.Integer(5)', silent: true, declaration: true },
     ]);
   });
 
-  it('gives a function def a lambda display expression', () => {
+  it('defines a function without capturing a result', () => {
     const prog = calc('\\text{def} f(x) = x^2');
     expect(prog.statements).toEqual([
       {
         code: 'def f(x):\n    return x**2',
-        display: F('(lambda x: sp.Eq(sp.Function("f")(x), x**2, evaluate=False))(sp.Symbol("x"))'),
-        defines: true,
+        silent: true,
+        declaration: true,
       },
     ]);
   });
 
   it('lowers integrals/sums to sympy calls like the python target', () => {
     const prog = calc('\\int_{0}^{1}x\\,dx');
-    expect(prog.statements[0].code).toBe(F('sp.integrate(x, (x, 0, 1))'));
+    expect(prog.statements[0].code).toBe(withDummies('sp.integrate(_x, (_x, 0, 1))', 'x'));
     expect(calc('\\sum_{i=0}^{n}\\binom{i}{n}').statements[0].code).toBe(
-      F('sp.summation(sp.binomial(i, n), (i, 0, n))'),
+      withDummies('sp.summation(sp.binomial(_i, n), (_i, 0, n))', 'i'),
     );
   });
 
-  it('passes the solve var to clean_and_simplify so the row shows x = a1, a2, …', () => {
+  it('passes the equation and solve variable to the calculator runtime', () => {
     // The python target keeps the bare `sp.solve(…)` line; the calc
     // statement carries the solved-for name as a second arg.
     expect(calc('\\text{solve} x^2-5x+6=0, x').statements[0].code).toBe(
-      'clean_and_simplify(sp.solve(sp.Eq(x**2 - 5 * x + 6, 0), x), x)',
+      '_mc_display_value = _mc_solve(sp.Eq(x**2 - 5 * x + 6, 0), x)',
     );
     expect(
       calc('\\text{solve} x+y=3, x-y=1, x, y').statements[0].code,
     ).toBe(
-      'clean_and_simplify(sp.solve([sp.Eq(x + y, 3), sp.Eq(x - y, 1)], [x, y]), sp.Tuple(x, y))',
+      '_mc_display_value = _mc_solve([sp.Eq(x + y, 3), sp.Eq(x - y, 1)], sp.Tuple(x, y))',
     );
     expect(
       calc('\\text{solve} x^2=1 \\text{ for } x>0').statements[0].code,
     ).toBe(
-      'clean_and_simplify(sp.solveset(sp.Eq(x**2, 1), x, domain=sp.Interval.open(0, sp.oo)), x)',
+      F('sp.solveset(sp.Eq(x**2, 1), x, domain=sp.Interval.open(0, sp.oo)), x'),
     );
     // No var named — the lone free symbol still labels the answers.
     expect(calc('\\text{solve} x^2-5x+6=0').statements[0].code).toBe(
-      'clean_and_simplify(sp.solve(sp.Eq(x**2 - 5 * x + 6, 0)), x)',
+      '_mc_display_value = _mc_solve(sp.Eq(x**2 - 5 * x + 6, 0), x, infer=True)',
     );
     // dsolve/pdesolve rows keep the plain pipeline — a `y(x) = …`
     // equation already reads as an answer.
@@ -119,22 +122,22 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
   it('emits two-sided limits (dir +-), keeping variable and direction', () => {
     // sp.limit's default dir='+' would silently right-hand a bare \lim.
     expect(calc('\\lim_{x\\to0}\\frac{1}{x}').statements[0].code).toBe(
-      F("sp.limit(1 / x, x, 0, dir='+-')"),
+      withDummies('sp.limit(sp.sympify(1) / _x, _x, 0, dir=\'+-\')', 'x'),
     );
     expect(calc('\\lim_{x\\to0^{+}}\\frac{1}{x}').statements[0].code).toBe(
-      F("sp.limit(1 / x, x, 0, dir='+')"),
+      withDummies(`sp.limit(sp.sympify(1) / _x, _x, 0, dir='+')`, 'x'),
     );
     expect(calc('\\lim_{x\\to0^{-}}\\frac{1}{x}').statements[0].code).toBe(
-      F("sp.limit(1 / x, x, 0, dir='-')"),
+      withDummies(`sp.limit(sp.sympify(1) / _x, _x, 0, dir='-')`, 'x'),
     );
   });
 
   it('lowers eval bars to .subs', () => {
     expect(calc('\\left.x^{2}\\right|_{x=3}').statements[0].code).toBe(
-      F('(x**2).subs(x, 3)'),
+      F('sp.sympify(x**2).subs(x, 3)'),
     );
     expect(calc('\\left.x^{2}\\right|_{1}^{3}').statements[0].code).toBe(
-      F('(x**2).subs(x, 3) - (x**2).subs(x, 1)'),
+      F('sp.sympify(x**2).subs(x, 3) - sp.sympify(x**2).subs(x, 1)'),
     );
   });
 
@@ -156,9 +159,74 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
     );
   });
 
+  it('requires let for sign and membership assumptions', () => {
+    const comparison = calc('a>0');
+    expect(comparison.prelude).toContain('a = sp.Symbol("a")');
+    expect(comparison.statements[0].code).toBe(F('sp.Gt(a, 0)'));
+    expect(calc('x\\in\\mathbb{R}').prelude).toContain('x = sp.Symbol("x")');
+
+    const assumption = calc('\\text{let}\\ a>0');
+    expect(assumption.prelude).toContain('a = sp.Symbol("a", positive=True)');
+    expect(calc('let 0\\le a').prelude).toContain('a = sp.Symbol("a", nonnegative=True)');
+
+    const ordered = calc('\\displaylines{a>0\\\\let a>0\\\\a>0}');
+    expect(ordered.prelude).toContain('a = sp.Symbol("a")');
+    expect(ordered.statements[0].code).toBe(F('sp.Gt(a, 0)'));
+    expect(ordered.statements[1].code).toContain('a = sp.Symbol("a", positive=True)');
+    expect(ordered.statements[2].code).toBe(F('sp.Gt(a, 0)'));
+  });
+
+  it('declares and refines symbol assumptions without result expressions', () => {
+    const prog = calc(String.raw`\text{let}\ m\in\mathbb{R}\\
+      \text{let}\ m\ \ne0`);
+    expect(prog.prelude).toContain('m = sp.Symbol("m", real=True)');
+    expect(prog.statements).toEqual([
+      { code: '', silent: true, declaration: true },
+      { code: 'm = sp.Symbol("m", real=True, zero=False)', silent: true, declaration: true },
+    ]);
+  });
+
+  it('passes the full requested Symbol assumption dictionary to SymPy', () => {
+    const assumptions = {
+      algebraic: true, commutative: true, complex: true, extended_negative: false,
+      extended_nonnegative: true, extended_nonpositive: false, extended_nonzero: true,
+      extended_positive: true, extended_real: true, finite: true, hermitian: true,
+      imaginary: false, infinite: false, integer: true, irrational: false, negative: false,
+      noninteger: false, nonnegative: true, nonpositive: false, nonzero: true,
+      positive: true, rational: true, real: true, transcendental: false, zero: false,
+    };
+    const entries = Object.entries(assumptions);
+    const text = entries.map(([key, value]) => value ? key : `not ${key}`).join(', ');
+    const kwargs = entries.map(([key, value]) => `${key}=${value ? 'True' : 'False'}`).join(', ');
+    const prog = calc(String.raw`\text{let} a\text{is ${text}}`);
+    expect(prog.issues).toEqual([]);
+    expect(prog.prelude).toContain(`a = sp.Symbol("a", ${kwargs})`);
+  });
+
+  it('combines named assumptions with regular let declarations', () => {
+    const prog = calcAll('a', 'let a > 0', 'let a is integer, negative=False');
+    expect(prog.cells[0].defs).toEqual(['a = sp.Symbol("a")']);
+    expect(prog.cells[2].statements[0].code).toContain(
+      'a = sp.Symbol("a", positive=True, integer=True, negative=False)',
+    );
+    expect(calc('let a = 0').prelude).toContain('a = sp.Symbol("a", zero=True)');
+    expect(calc('let a is commutative=false').prelude).toContain(
+      'a = sp.Symbol("a", commutative=False)',
+    );
+  });
+
+  it('rejects unsupported or contradictory properties before changing the symbol', () => {
+    const prog = calc(String.raw`\displaylines{let a is integer, not integer\\ let a is made_up\\ a+1}`);
+    expect(prog.prelude).toContain('a = sp.Symbol("a")');
+    expect(prog.statements[0].error).toContain('conflicting assumptions');
+    expect(prog.statements[1].error).toContain('unknown Symbol assumption');
+    expect(prog.statements[2].code).toBe(F('a + 1'));
+    expect(calc('let I_2 is real').statements[0].error).toContain('unassigned scalar symbol');
+  });
+
   it('declares set-membership assumptions on the symbol def', () => {
-    const prog = calc('x\\in\\mathbb{R}');
-    expect(prog.statements[0].code).toBe(F('sp.Contains(x, sp.S.Reals)'));
+    const prog = calc('let x\\in\\mathbb{R}');
+    expect(prog.statements[0]).toMatchObject({ code: '', silent: true });
     expect(prog.prelude).toContain('x = sp.Symbol("x", real=True)');
     // \notin asserts non-membership — it must NOT add the assumption.
     const neg = calc('x\\notin\\mathbb{R}');
@@ -166,8 +234,8 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
       F('sp.Not(sp.Contains(x, sp.S.Reals))'),
     );
     expect(neg.prelude).toContain('x = sp.Symbol("x")');
-    expect(calc('k\\in\\mathbb{N}').statements[0].code).toBe(
-      F('sp.Contains(k, sp.S.Naturals0)'),
+    expect(calc('let k\\in\\mathbb{N}').prelude).toContain(
+      'k = sp.Symbol("k", integer=True, nonnegative=True)',
     );
   });
 
@@ -184,13 +252,9 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
     expect(calc('x\\equiv1\\mod2').statements[0].code).toBe(
       F('sp.Eq(sp.Mod(x, 2), 1)'),
     );
-    // An interval-membership asserts the member's domain in a
-    // `with assuming(...)` wrapper — the set itself stays the display.
-    const mem = calc('x\\in\\left[0,\\infty\\right)');
-    expect(mem.statements[0].code).toContain('with sp.assuming');
-    expect(mem.statements[0].display).toBe(
-      F('sp.Contains(x, sp.Interval(0, sp.oo, right_open=True))'),
-    );
+    const mem = calc('let x\\in\\left[0,\\infty\\right)');
+    expect(mem.prelude).toContain('x = sp.Symbol("x", real=True)');
+    expect(mem.statements[0]).toMatchObject({ code: '', silent: true });
   });
 
   it('reads a bare i as the imaginary unit, except bound operator vars', () => {
@@ -198,21 +262,33 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
     expect(calc('i^{2}').statements[0].code).toBe(F('sp.I**2'));
     // The index is bound by the operator — it stays a plain symbol.
     expect(calc('\\sum_{i=0}^{n}i').statements[0].code).toBe(
-      F('sp.summation(i, (i, 0, n))'),
+      withDummies('sp.summation(_i, (_i, 0, n))', 'i'),
     );
+  });
+
+  it('uses mangled names for summation and finite extrema', () => {
+    const prog = calc(String.raw`\displaylines{7\\ \sum_{i=1}^{10}i^2\\\min_{i=1}^{3}2\\\min_{j=1}^{3}j^{2}}`);
+    expect(prog.prelude.some((line) => line.includes(' = sp.Dummy('))).toBe(false);
+    expect(prog.prelude.some((line) => /^[ij] = /.test(line))).toBe(false);
+    expect(prog.statements.map((s) => s.code)).toEqual([
+      F('7'),
+      withDummies('sp.summation(_i**2, (_i, 1, 10))', 'i'),
+      F('2'),
+      F('sp.Min(*[_j**2 for _j in sp.Range(1, 4)])'),
+    ]);
   });
 
   it('keeps int/int division exact as Rational', () => {
     expect(calc('\\frac{10^{6}}{3}').statements[0].code).toBe(
       F('sp.Rational(10**6, 3)'),
     );
-    expect(calc('\\frac{x}{3}').statements[0].code).toBe(F('x / 3'));
+    expect(calc('\\frac{x}{3}').statements[0].code).toBe(F('x / sp.sympify(3)'));
   });
 
   it('strips \\limits so \\sum\\limits parses', () => {
     const prog = calc('\\sum\\limits_{i=1}^{n}i');
     expect(prog.issues.filter((i) => i.severity === 'error')).toEqual([]);
-    expect(prog.statements[0].code).toBe(F('sp.summation(i, (i, 1, n))'));
+    expect(prog.statements[0].code).toBe(withDummies('sp.summation(_i, (_i, 1, n))', 'i'));
   });
 
   it('flags half-empty bounds on sums like integrals', () => {
@@ -240,7 +316,7 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
 
   it('emits \\min_{x} f as sp.minimum over the variable', () => {
     expect(calc('\\min_{x}x^{2}').statements[0].code).toBe(
-      F('sp.minimum(x**2, x)'),
+      withDummies('sp.minimum(_x**2, _x)', 'x'),
     );
   });
 
@@ -289,7 +365,7 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
     // pair binds the outermost sign.
     expect(
       calc('\\int_{0}^{1}\\int_{0}^{x}y\\text{d}y\\text{d}x').statements[0].code,
-    ).toBe(F('sp.integrate(sp.integrate(y, (y, 0, x)), (x, 0, 1))'));
+    ).toBe(withDummies('sp.integrate(sp.integrate(_y, (_y, 0, _x)), (_x, 0, 1))', 'x', 'y'));
   });
 
   it('folds multiple differentials on one sign into an iterated integral', () => {
@@ -330,14 +406,16 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
     // `f: x ↦ x²` emitted `sp.Lambda(x, x**2)` bare — `f` stayed an
     // unapplied Function and a following `f(2)` showed `f(2)`, not `4`.
     const prog = calc('f: x \\mapsto x^{2}');
-    expect(prog.statements[0].code).toBe('def f(x):\n    return x**2');
-    expect(prog.statements[0].display).toBe(
-      F('(lambda x: sp.Eq(sp.Function("f")(x), x**2, evaluate=False))(sp.Symbol("x"))'),
-    );
-    // Multi-param colon form `f: (x,y) ↦ x+y` lowers the same way.
-    expect(calc('f: (x,y) \\mapsto x + y').statements[0].code).toBe(
-      'def f(x, y):\n    return x + y',
-    );
+    expect(prog.statements[0]).toEqual({
+      code: 'def f(x):\n    return x**2',
+      silent: true,
+      declaration: true,
+    });
+    expect(calc('f: (x,y) \\mapsto x + y').statements[0]).toEqual({
+      code: 'def f(x, y):\n    return x + y',
+      silent: true,
+      declaration: true,
+    });
   });
 
   it('emits a ConditionSet for \\{x \\in S : cond\\}', () => {
@@ -505,7 +583,7 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
   });
 
   it('gives \\mathbb{C} membership a complex=True assumption', () => {
-    expect(calc('x\\in\\mathbb{C}').prelude).toContain(
+    expect(calc('let x\\in\\mathbb{C}').prelude).toContain(
       'x = sp.Symbol("x", complex=True)',
     );
   });
@@ -692,46 +770,23 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
     ).toBe(F('(sp.Matrix([[1, 0], [0, 1]])).pinv()'));
   });
 
-  it('shows matrix assignments unevaluated — Eq(Symbol, Matrix) is literal False', () => {
-    // `A = [[1,0],[0,1]]` displayed `False` — Eq collapses against a
-    // Matrix; evaluate=False keeps the row reading `A = …`.
-    const m = calc('A = \\begin{pmatrix}1&0\\\\0&1\\end{pmatrix}');
-    expect(m.statements[0].display).toContain('evaluate=False');
-    // A name assigned to another matrix (`B = A`) counts as matrix-valued.
-    const b = calc(
-      'A = \\begin{pmatrix}1&0\\\\0&1\\end{pmatrix} \\ \\\\ \\ B = A',
-    );
-    expect(b.statements[1].display).toContain('evaluate=False');
-    // Scalar assigns keep the evaluated Eq display.
-    expect(calc('a = 5').statements[0].display).not.toContain(
-      'evaluate=False',
-    );
-    // `I_n` is matrix-valued without a `Matrix` in its emit (sp.eye(n)).
-    const i = calc('a = I_2');
-    expect(i.statements[0].code).toBe('a = sp.eye(2)');
-    expect(i.statements[0].display).toContain('evaluate=False');
-    // So are matrix compositions — `C = A^T`/`C = A + B` collapse the
-    // same way without evaluate=False.
-    const t = calc(
-      'A = \\begin{pmatrix}1&0\\\\0&1\\end{pmatrix} \\ \\\\ \\ C = A^{T} \\ \\\\ \\ D = A + A',
-    );
-    expect(t.statements[1].display).toContain('evaluate=False');
-    expect(t.statements[2].display).toContain('evaluate=False');
+  it('executes matrix and list assignments without display code', () => {
+    const prog = calc(String.raw`\displaylines{A=\begin{pmatrix}1&0\\0&1\end{pmatrix}\\ B=A\\ a=I_2\\ u=[1,2,3]\\ v=u}`);
+    expect(prog.statements).toEqual([
+      'A = sp.Matrix([[1, 0], [0, 1]])',
+      'B = A',
+      'a = sp.eye(2)',
+      'u = [1, 2, 3]',
+      'v = u',
+    ].map((code) => ({ code, silent: true, declaration: true })));
   });
 
-  it('displays a list-bound name as a column vector, not a raw list', () => {
-    // `u = [1,2,3]` binds a python list — `Eq(Symbol, <raw list>)`
-    // SympifyError'd at eval; the display wraps sp.Matrix and stays
-    // unevaluated like other matrix RHSes.
-    const l = calc('u = [1,2,3]');
-    expect(l.statements[0].code).toBe('u = [1, 2, 3]');
-    expect(l.statements[0].display).toBe(
-      F('sp.Eq(sp.Symbol("u"), sp.Matrix([1, 2, 3]), evaluate=False)'),
-    );
-    // Assigning a list-bound name on keeps the wrap.
-    const v = calc('u = [1,2,3] \\ \\\\ \\ v = u');
-    expect(v.statements[1].display).toContain('sp.Matrix(u)');
-    expect(v.statements[1].display).toContain('evaluate=False');
+  it('executes a chained definition inside a multiline cell without display code', () => {
+    const prog = calc(String.raw`\displaylines{x := y := 5\\ x+y}`);
+    expect(prog.statements).toEqual([
+      { code: 'y = sp.Integer(5)\nx = y', silent: true, declaration: true },
+      { code: F('x + y') },
+    ]);
   });
 
   it('marks an `a = I_2` binding matrix-typed for later ops', () => {
@@ -833,18 +888,13 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
       calc('\\displaylines{A=5\\\\ A\\cup\\left\\{3\\right\\}}')
         .statements[1].code,
     ).toBe(F('sp.Union(sp.FiniteSet(A), sp.FiniteSet(3))'));
-    // The assign row needs evaluate=False — Eq(Symbol, FiniteSet)
-    // collapses to literal False like Eq(Symbol, Matrix) did.
-    expect(
-      calc('A=\\left\\{1,2\\right\\}').statements[0].display,
-    ).toContain('evaluate=False');
   });
 
   it('emits negative-integer powers as sp.Pow so Rational stays exact', () => {
     // `Rational(3**-1, 2)` fed sympy a float 0.333… — a giant binary
     // fraction instead of 1/6.
     expect(calc('\\frac{3^{-1}}{2}').statements[0].code).toBe(
-      F('sp.Rational(sp.Pow(3, -1), 2)'),
+      F('sp.Pow(3, -1) / 2'),
     );
     expect(calc('2^{-1}').statements[0].code).toBe(F('sp.Pow(2, -1)'));
   });
@@ -894,13 +944,17 @@ describe('compileCellsForCalc (worksheet cells share one scope)', () => {
       expect.stringContaining('def clean_and_simplify'),
     ]);
     expect(prog.cells).toHaveLength(2);
-    expect(prog.cells[0].defs).toEqual(['x = sp.Symbol("x")']);
-    expect(prog.cells[1].defs).toEqual(['y = sp.Symbol("y")']);
+    expect(prog.cells[0].defs).toEqual([
+      'x = sp.Symbol("x")',
+    ]);
+    expect(prog.cells[1].defs).toEqual([
+      'y = sp.Symbol("y")',
+    ]);
     expect(prog.cells[0].statements).toEqual([
-      { code: F('x + 1'), display: undefined },
+      { code: F('x + 1') },
     ]);
     expect(prog.cells[1].statements).toEqual([
-      { code: F('y + 2'), display: undefined },
+      { code: F('y + 2') },
     ]);
   });
 
@@ -908,10 +962,10 @@ describe('compileCellsForCalc (worksheet cells share one scope)', () => {
     // Cell 2 defines g — cell 3 calls it as a function instead of
     // juxtaposing g·4 and instead of shadowing it with a Function decl.
     const prog = calcAll('\\text{def} g(x) = 2x', 'g(4)');
-    expect(prog.cells[0].statements[0].code).toBe('def g(x):\n    return 2 * x');
+    expect(prog.cells[0].statements[0].code).toContain('def g(x):\n    return 2 * x');
     expect(prog.cells[1].defs).toEqual([]);
     expect(prog.cells[1].statements).toEqual([
-      { code: F('g(4)'), display: undefined },
+      { code: F('g(4)') },
     ]);
   });
 
@@ -922,17 +976,45 @@ describe('compileCellsForCalc (worksheet cells share one scope)', () => {
     expect(prog.cells[1].statements[0].code).toBe(F('a + 1'));
   });
 
+  it.each([true, false])('converts known math scalars once (importAll=%s)', (importAll) => {
+    const sp = importAll ? '' : 'sp.';
+    const prog = compileCellsForCalc([
+      { json: parseCellLatex(String.raw`\displaylines{a=2\\ \frac{1}{a}}`) },
+      { json: parseCellLatex('b=a+1') },
+      { json: parseCellLatex(String.raw`\frac{1}{b}`) },
+    ], { importAll });
+    expect(prog.cells[0].statements[0].code).toContain(`a = ${sp}Integer(2)`);
+    expect(prog.cells[0].statements[1].code).toBe(F('1 / a'));
+    expect(prog.cells[1].statements[0].code).toContain('b = a + 1');
+    expect(prog.cells[2].statements[0].code).toBe(F('1 / b'));
+  });
+
+  it('converts at division for a parameter or an opaque Python value', () => {
+    const body = calc(String.raw`\text{def} f(x)=\frac{1}{x}`);
+    expect(body.statements[0].code).toContain('return sp.sympify(1) / x');
+    const prog = compileCellsForCalc([
+      { json: ['PythonSource', 'a = 2'] },
+      { json: parseCellLatex(String.raw`\frac{1}{a}`) },
+    ], { importAll: false });
+    expect(prog.cells[0].statements[0].code).toBe('a = 2');
+    expect(prog.cells[1].statements[0].code).toBe(F('sp.sympify(1) / a'));
+  });
+
   it('does not leak a later cell\'s declarations upward', () => {
     // g(4) sits ABOVE the def — there g is unbound, so parens multiply
     // and g gets its own decl there.
     const prog = calcAll('g(4)', '\\text{def} g(x) = 2x');
-    expect(prog.cells[0].defs).toEqual(['g = sp.Symbol("g")']);
+    expect(prog.cells[0].defs).toEqual([
+      'g = sp.Symbol("g")',
+    ]);
     expect(prog.cells[0].statements[0].code).toBe(F('g * 4'));
   });
 
   it('declares a name in the first cell that needs it, not twice', () => {
     const prog = calcAll('x+1', 'x+2');
-    expect(prog.cells[0].defs).toEqual(['x = sp.Symbol("x")']);
+    expect(prog.cells[0].defs).toEqual([
+      'x = sp.Symbol("x")',
+    ]);
     expect(prog.cells[1].defs).toEqual([]);
     expect(prog.cells[1].statements[0].code).toBe(F('x + 2'));
   });
@@ -964,7 +1046,9 @@ describe('compileCellsForCalc (worksheet cells share one scope)', () => {
 
     it('gradients a coordinate symbol bound above to (1, 0, 0)', () => {
       const prog = calcAll('x + y', '\\nabla x');
-      expect(prog.cells[1].defs).toEqual(['z = sp.Symbol("z")']);
+      expect(prog.cells[1].defs).toEqual([
+        'z = sp.Symbol("z")',
+      ]);
       expect(prog.cells[1].statements).toEqual([
         {
           code: F('sp.Matrix([x]).jacobian([x, y, z])'),
@@ -1031,14 +1115,6 @@ describe('compileCellsForCalc (worksheet cells share one scope)', () => {
       ]);
     });
 
-    it('types a gradient/jacobian assign target as a matrix', () => {
-      // `Eq(Symbol, Matrix)` collapses to literal False without
-      // evaluate=False — `a = \nabla xyz` displayed `false`.
-      for (const latex of ['a = \\nabla xyz', 'a = \\text{D}xy']) {
-        const prog = calc(latex);
-        expect(prog.statements[0].display).toContain('evaluate=False');
-      }
-    });
   });
 });
 
@@ -1288,19 +1364,16 @@ describe('interimEvaluate (Compute Engine fallback while SymPy boots)', () => {
     // Mirrors codegen's statement binding: a = 5 then a+1 → 6, like the
     // real engine's shared worksheet namespace.
     const rows = await interimEvaluate('a = 5\\\\ a+1');
-    expect(rows).toEqual([
-      { ok: true, latex: 'a=5' },
-      { ok: true, latex: '6' },
-    ]);
+    expect(rows).toEqual([{ ok: true, latex: '6' }]);
   });
 
-  it('shows the evaluated rhs on assignments', async () => {
-    const rows = await interimEvaluate('x = \\frac{1}{2}');
-    expect(rows).toEqual([{ ok: true, latex: 'x=\\frac{1}{2}' }]);
-  });
-
-  it('stays empty on \\text{def} statements', async () => {
-    expect(await interimEvaluate('\\text{def} g(x) = x^2')).toEqual([]);
+  it.each([
+    'x = \\frac{1}{2}',
+    '\\text{def} g(x) = x^2',
+    'f: x \\mapsto x^2',
+    '(u,v) = (1,2)',
+  ])('produces no interim result for %s', async (source) => {
+    expect(await interimEvaluate(source)).toEqual([]);
   });
 
   it('cleans CE-only serializer names MathQuill cannot render', async () => {
@@ -1442,18 +1515,12 @@ describe('interimEvaluate (Compute Engine fallback while SymPy boots)', () => {
     }
   });
 
-  it('renders the matrix on a `name = matrix` assign row', async () => {
+  it('resolves a matrix assignment in a later row without echoing it', async () => {
     const rows = await interimEvaluate(
       'A = \\begin{pmatrix}1&2\\\\3&4\\end{pmatrix}\\\\ A^{-1}',
     );
-    expect(rows).toHaveLength(2);
-    expect((rows[0] as { latex?: string }).latex).toContain(
-      '\\begin{pmatrix}',
-    );
-    // The bound name resolves — the inverse row is a pmatrix too.
-    expect((rows[1] as { latex?: string }).latex).toContain(
-      '\\begin{pmatrix}',
-    );
+    expect(rows).toHaveLength(1);
+    expect((rows[0] as { latex?: string }).latex).toContain('\\begin{pmatrix}');
   });
 
   it('still renders flat list results with real brackets', async () => {
@@ -1469,8 +1536,7 @@ describe('interimEvaluate (Compute Engine fallback while SymPy boots)', () => {
     // \det on a scalar-bound name produces an Error tree — serializing
     // it would emit \mathtip{\error{…}} junk MathQuill can't read.
     const rows = await interimEvaluate('a = 2\\\\ \\det a');
-    expect(rows).toHaveLength(1);
-    expect((rows[0] as { latex?: string }).latex).toBe('a=2');
+    expect(rows).toEqual([]);
   });
 
   it('shows no row for a call on a skipped def', async () => {
@@ -1517,9 +1583,7 @@ describe('interimEvaluate (Compute Engine fallback while SymPy boots)', () => {
     // Each call gets a fresh engine — an `a = 5` in one cell can't bind
     // `a` in another's interim (CE Assign survives popScope on a shared
     // engine, which flipped earlier cells' +C to +7 in the UI).
-    expect(await interimEvaluate('a = 5')).toEqual([
-      { ok: true, latex: 'a=5' },
-    ]);
+    expect(await interimEvaluate('a = 5')).toEqual([]);
     expect(await interimEvaluate('a+1')).toEqual([
       { ok: true, latex: 'a+1' },
     ]);
@@ -1761,8 +1825,8 @@ describe('interimEvaluate (Compute Engine fallback while SymPy boots)', () => {
 
     it('folds same-cell assignments before sampling', async () => {
       const rows = await interimEvaluate('a = 2\\\\ \\text{plot} a*x');
-      expect(rows).toHaveLength(2);
-      const plot = rows[1].ok ? rows[1].plot : undefined;
+      expect(rows).toHaveLength(1);
+      const plot = rows[0].ok ? rows[0].plot : undefined;
       expect(plot?.kind).toBe('1x1');
       const tr = plot?.figure.data[0] as { y: number[] };
       expect(tr.y[599]).toBeCloseTo(20);
@@ -1772,40 +1836,34 @@ describe('interimEvaluate (Compute Engine fallback while SymPy boots)', () => {
 
 
 describe('shownPrograms (generating-code block assembly)', () => {
-  it('marks definition statements, not expressions', () => {
+  it('adds display capture only to result-producing statements', () => {
     const prog = calcAll(
       'a = 5',
       '\\text{def} f(x) = x^2',
       '\\text{def} g(y)',
-      'f: x \\mapsto x^2',
+      'h: x \\mapsto x^2',
       'a + 1',
     );
-    expect(
-      prog.cells.flatMap((c) => c.statements).map((s) => s.defines ?? false),
-    ).toEqual([true, true, true, true, false]);
+    expect(prog.cells.flatMap((c) => c.statements).map((s) =>
+      s.code.includes('_mc_display_value ='),
+    )).toEqual([false, false, false, false, true]);
   });
 
-  it('never shows the e = capture line for defs/assignments', () => {
+  it('shows the one executable generated program', () => {
     const prog = calcAll('a = 5', '\\text{def} f(x) = x^2', 'a + 1');
-    const { code, displayCode } = shownPrograms(prog);
-    // Non-plumbing shows no capture lines at all.
-    expect(code).not.toContain('e = clean_and_simplify');
-    // Plumbing swaps expressions for their capture — the definition
-    // displays just echo the statement, so no `e = …` line exists for
-    // them even here.
-    expect(displayCode).toContain('e = clean_and_simplify(a + 1)');
-    expect(displayCode).toContain('a = 5');
-    expect(displayCode).toContain('def f(x):');
-    expect(displayCode).not.toContain('sp.Eq(sp.Symbol("a"), 5)');
-    expect(displayCode).not.toContain('sp.Function("f")');
+    const { code } = shownPrograms(prog);
+    expect(code).toContain('_mc_display_value = clean_and_simplify(a + 1)');
+    expect(code).toContain('a = sp.Integer(5)');
+    expect(code).toContain('def f(x):');
+    expect(code).not.toContain('sp.Eq(sp.Symbol("a"), a)');
+    expect(code).not.toContain('sp.Function("f")');
   });
 
-  it('keeps the e = capture for non-definition displays', () => {
-    // A \python body's trailing expression echoes a value, not a
-    // definition — its capture still shows under plumbing.
+  it('keeps Python source verbatim and adds no implicit result capture', () => {
     const prog = calcAll('\\python{x = 3\nx * 2}');
-    const { displayCode } = shownPrograms(prog);
-    expect(displayCode).toContain('e = clean_and_simplify(x * 2)');
+    const { code } = shownPrograms(prog);
+    expect(code).toContain('x = 3\nx * 2');
+    expect(code).not.toContain('_mc_display_value');
   });
 
   it('splices worker-supplied code into the last cell only', () => {
@@ -1815,13 +1873,13 @@ describe('shownPrograms (generating-code block assembly)', () => {
     // evaluated), so earlier cells keep their emitted text.
     const prog = calcAll('x + 1', '\\text{plot} x^2');
     const plotCode = 'fnum = sp.lambdify((x,), [x**2])\nfig.to_json()';
-    const { code, displayCode } = shownPrograms(prog, [plotCode]);
+    const { code } = shownPrograms(prog, [plotCode]);
     expect(code).toContain(plotCode);
     // The statement call is gone — `def _mc_plot` in the runtime
     // prelude stays.
     expect(code).not.toContain('_mc_plot(x**2)');
-    expect(displayCode).toContain(plotCode);
-    expect(displayCode).not.toContain('_mc_plot(x**2)');
+    expect(code).toContain(plotCode);
+    expect(code).not.toContain('_mc_plot(x**2)');
     expect(code).toContain('x + 1');
   });
 
@@ -1898,10 +1956,14 @@ describe('calculator import-* mode (from sympy import *)', () => {
   it('shared-scope defs stay unqualified down the worksheet', () => {
     const prog = calcAllStar('a = 5', 'a + 1');
     expect(prog.cells[0].statements).toEqual([
-      { code: 'a = 5', display: F('Eq(Symbol("a"), 5)'), defines: true },
+      {
+        code: 'a = Integer(5)',
+        silent: true,
+        declaration: true,
+      },
     ]);
     expect(prog.cells[1].statements).toEqual([
-      { code: F('a + 1'), display: undefined },
+      { code: F('a + 1') },
     ]);
   });
 });

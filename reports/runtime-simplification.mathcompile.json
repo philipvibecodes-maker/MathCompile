@@ -1,0 +1,70 @@
+{
+  "app": "mathcompile",
+  "kind": "worksheet",
+  "version": 1,
+  "name": "Simpler runtime and Markdown cells",
+  "cells": [
+    {
+      "id": 1,
+      "kind": "markdown",
+      "latex": "# MathCompile: simpler execution model\n\nThis worksheet is both a report and an importable example. Markdown cells are explanation only: they are saved and exported, but never parsed as math or sent to Python."
+    },
+    {
+      "id": 2,
+      "kind": "markdown",
+      "latex": "## What changed for users\n\nMath cells now have a deliberately source-ordered, immutable binding model. A name may be introduced once and used below it. Each supported math statement lowers directly to explicit SymPy code. Calculator result capture is visible in generated code as `_mc_display_value = ...`; there is no second hidden display program."
+    },
+    {
+      "id": 3,
+      "latex": "a=2"
+    },
+    {
+      "id": 4,
+      "latex": "b=a+1"
+    },
+    {
+      "id": 5,
+      "latex": "b"
+    },
+    {
+      "id": 6,
+      "kind": "markdown",
+      "latex": "The three math cells above are the supported pattern: define `a`, define a new name `b`, then evaluate `b`. Generated calculator code contains both the actual assignment and the line that captures its displayed equation. The assignment right-hand side is executed once."
+    },
+    {
+      "id": 7,
+      "kind": "markdown",
+      "latex": "## What math cells can no longer do\n\n- Reassign a name (`a=2` followed by `a=3`).\n- Update a value from itself (`a=a+1`).\n- Bind a name after it was already used as a free symbol.\n- Repeat a target inside tuple unpacking, or redefine a math function.\n\nUse a new name for each step, or put stateful algorithms in a Python cell. Existing worksheets that relied on replacement now show an immutable-binding error at the replacing line."
+    },
+    {
+      "id": 8,
+      "kind": "markdown",
+      "latex": "## Python cells are ordinary Python\n\nPython source executes exactly once, verbatim. MathCompile no longer extracts definitions into a separate execution path and no longer treats the trailing expression like a notebook result. `print` and other explicit Python side effects still behave as Python defines them, but a bare final expression produces no calculator row. Python and later math cells use the same live namespace: Python scalars, matrices, functions, assumptions, `i`, and `e` are preserved rather than replaced by generated symbols. A later math binding may not overwrite a Python name."
+    },
+    {
+      "id": 9,
+      "kind": "python",
+      "latex": "def square(value):\n    return value * value\n\nanswer = square(4)\nprint(answer)\nanswer"
+    },
+    {
+      "id": 10,
+      "kind": "markdown",
+      "latex": "The final `answer` above is intentionally silent. The cell is not rewritten into `exec(prefix)` plus `eval(last_expression)`, so statements cannot accidentally run twice or observe two subtly different namespaces."
+    },
+    {
+      "id": 11,
+      "kind": "markdown",
+      "latex": "## Migration checklist\n\n1. Replace repeated math assignments with new names (`x0`, `x1`, `x2`).\n2. Move loops, mutation, and control flow to a Python cell.\n3. Add explicit Python output where needed; do not depend on a trailing expression being displayed.\n4. Expect generated calculator code to include `_mc_display_value` lines. They are executable result plumbing, not a second program.\n5. Use Markdown cells for narrative, headings, links, and migration notes. Raw HTML is escaped and unsafe link schemes are neutralized."
+    },
+    {
+      "id": 12,
+      "kind": "markdown",
+      "latex": "## Bug categories removed by the new boundaries\n\n- **Double evaluation:** assignment displays read the newly bound name, and function definitions display only their signature instead of executing the body.\n- **Hidden-code drift:** the code shown to users is the code the worker executes, including display capture; silent Python cells can still show it.\n- **Split namespaces:** generated declarations defer to the shared live namespace, preserving Python values and assumptions.\n- **Rebinding/type-history bugs:** a symbol cannot silently change from scalar to matrix, set, or function halfway through a worksheet. Failed statements do not commit type or signature metadata.\n- **Allocator disagreement:** one stable raw-name-to-Python-identifier allocation is reused throughout a calculator compilation.\n- **Python registry guesses:** nested, conditional, or string-contained fake definitions are ignored, while Unicode and continued top-level definitions are recognized.\n- **Python split-execution bugs:** no trailing-expression extraction, implicit definition replay, or second Python result path.\n- **Documentation-as-code bugs:** Markdown never enters MathJSON, declaration analysis, or the worker namespace."
+    },
+    {
+      "id": 13,
+      "kind": "markdown",
+      "latex": "## What this does not eliminate\n\nMath parsing, shape inference, SymPy API lowering, plotting, rendering, and editor behavior can still have bugs. Python can also mutate its own objects and namespace because it remains Python; replaying edited cells still depends on the worker's snapshot model. The architectural reassessment resolves 6 findings and supersedes 3, while 115 unrelated findings remain open. The simplification removes ambiguous execution paths; it does not make every mathematical operation valid or every SymPy limitation disappear."
+    }
+  ]
+}

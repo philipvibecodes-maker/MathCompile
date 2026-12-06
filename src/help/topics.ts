@@ -131,6 +131,14 @@ export const HELP_TOPICS: HelpTopic[] = [
     default: true,
   },
   {
+    id: 'let',
+    goal: 'Declare an assumption',
+    keywords: 'let positive negative real integer symbol domain',
+    smart: 'let — then a > 0 or a text condition such as a \\text{is integer}',
+    plain: '\\let ⏎ — then a > 0 or a text condition such as a \\text{is integer}',
+    insert: '\\let',
+  },
+  {
     id: 'plot',
     goal: 'Plot',
     keywords: 'graph figure curve surface draw chart domain range window',
@@ -203,8 +211,8 @@ export const HELP_TOPICS: HelpTopic[] = [
   {
     id: 'partial',
     goal: 'Partial derivative',
-    keywords: 'multivariable del partialx',
-    how: '\\partial — or \\partial_ x then u for the short form',
+    keywords: 'multivariable del partialx repeated mixed subscript',
+    how: '\\partial, or \\D_{xy} u for mixed partials. Plain subscripts require Settings → Subscript derivatives.',
     insert: '\\partial',
   },
   {

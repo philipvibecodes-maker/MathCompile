@@ -20,8 +20,9 @@ export function emitDerivative(
         // \frac{d}{dx} f and partials both parse to D(f, x[, n]). The
         // variable is bound for the body's emission (a bound `i` stays
         // a symbol instead of resolving to sp.I).
+        const variables = args.slice(1).filter(isStr);
         return emitter.scope.withLambdaBound(
-          isStr(args[1]) ? [args[1]] : [],
+          variables,
           (): [string, number] => {
             // \frac{df}{dx} — a bare name as the body is a function of
             // the variable, not an independent symbol: `diff(f, x)`
@@ -39,7 +40,7 @@ export function emitDerivative(
               // emission; args[1] is always part of it.
               const call = [
                 ...(emitter.scope.emit.fnArgs.get(args[0]) ?? []),
-                args[1],
+                ...variables,
               ].filter((v, i, a) => a.indexOf(v) === i);
               f = `${emitter.fn(args[0])}(${call.map((a) => emitter.emit(a)).join(', ')})`;
               emitter.scope.noteDepVar(args[0], call);
@@ -56,14 +57,10 @@ export function emitDerivative(
                   `${args[0]} is bound to a value — cannot differentiate`,
                 );
             }
-            const x = emitter.emit(args[1]);
-            return args.length >= 3
-              ? [
-                  `${emitter.sp}diff(${f}, ${x}, ${emitter.emit(args[2])})`,
-                  PREC_ATOM,
-                ]
-              : [`${emitter.sp}diff(${f}, ${x})`, PREC_ATOM];
+            const specs = args.slice(1).map((arg) => emitter.emit(arg));
+            return [`${emitter.sp}diff(${[f, ...specs].join(', ')})`, PREC_ATOM];
           },
+          true,
         );
       }
       case 'TotalD': {

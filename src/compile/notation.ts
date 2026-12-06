@@ -765,7 +765,7 @@ export const NOTATION: Notation[] = [
     probes: [
       {
         latex: '\\int_{a}^{b} x\\,dx',
-        expect: 'sp.integrate(x, (x, a, b))',
+        expect: 'sp.integrate(_x, (_x, a, b))',
       },
       {
         latex: '\\int x^2 dx',
@@ -783,7 +783,7 @@ export const NOTATION: Notation[] = [
     commands: ['sum'],
     spellings: ['\\sum i', '\\sum_{i} i', '\\sum_{i=0}^{n} i'],
     probes: [
-      { latex: '\\sum_{i=0}^{n} i', expect: 'sp.summation(i, (i, 0, n))' },
+      { latex: '\\sum_{i=0}^{n} i', expect: 'sp.summation(_i, (_i, 0, n))' },
     ],
   },
   {
@@ -792,7 +792,7 @@ export const NOTATION: Notation[] = [
     commands: ['prod'],
     spellings: ['\\prod k', '\\prod_{k=1}^{n} k'],
     probes: [
-      { latex: '\\prod_{k=1}^{n} k', expect: 'sp.product(k, (k, 1, n))' },
+      { latex: '\\prod_{k=1}^{n} k', expect: 'sp.product(_k, (_k, 1, n))' },
     ],
   },
   {
@@ -803,7 +803,7 @@ export const NOTATION: Notation[] = [
     probes: [
       {
         latex: '\\lim_{x\\to 0} f(x)',
-        expect: "sp.limit(f * x, x, 0, dir='+-')",
+        expect: `sp.limit(f * _x, _x, 0, dir='+-')`,
       },
     ],
   },
@@ -820,7 +820,7 @@ export const NOTATION: Notation[] = [
     name: 'TotalD',
     heads: ['TotalD', 'D'],
     commands: ['D'],
-    spellings: ['\\D f', '\\D(f)', '\\D_x f'],
+    spellings: ['\\D f', '\\D(f)', '\\D_x f', '\\D_{xy} f'],
     probes: [
       { latex: '\\D f', expect: 'sp.diff(f(x), x)' },
       {
@@ -828,6 +828,7 @@ export const NOTATION: Notation[] = [
         expect: 'sp.Matrix([x * y]).jacobian([x, y])',
       },
       { latex: '\\D_x f', expect: 'sp.diff(f(x), x)' },
+      { latex: '\\D_{xy} f', expect: 'sp.diff(f(x, y), x, y)' },
     ],
     completion: {
       name: 'D',
@@ -836,7 +837,7 @@ export const NOTATION: Notation[] = [
     },
     note: '\\D is an insertion alias for \\text{D} — the bare mark is '
       + 'the total derivative (the Jacobian, no variable); \\D_x f is '
-      + 'the partial in x; \\frac{\\D}{\\D} is not the notation',
+      + 'the partial in x and \\D_{xy} f is the mixed partial',
   },
   {
     name: 'Gradient',
@@ -940,6 +941,12 @@ export const NOTATION: Notation[] = [
       + 'marker',
   },
   {
+    name: 'Let',
+    heads: ['Let', 'LetProperties'],
+    commands: ['let'],
+    note: 'Let declares assumptions for a symbol.',
+  },
+  {
     name: 'Plot',
     heads: ['Plot'],
     commands: ['plot'],
@@ -978,7 +985,7 @@ export const NOTATION: Notation[] = [
     commands: ['pdesolve', 'pde'],
     probes: [
       {
-        latex: '\\text{pdesolve} u_x + u_t = 0',
+        latex: '\\text{pdesolve} \\D_x u + \\D_t u = 0',
         expect: 'sp.pdsolve(sp.Eq(sp.diff(u(x, t), x) + sp.diff(u(x, t), t), 0), u(x, t))',
       },
     ],
@@ -1164,7 +1171,7 @@ const STRUCTURAL_HEADS = [
   // statement-level IR — 'DepVar' and 'IC' are the child shapes inside
   // DSolve/PDESolve statements (unknowns-to-solve and initial
   // conditions); they only ever appear as statement children.
-  'Assign', 'Declare', 'Block', 'WhereBlock', 'Function',
+  'Let', 'LetProperties', 'Assign', 'Declare', 'Block', 'WhereBlock', 'Function',
   'DepVar', 'IC',
   // verbatim \python{...} source — codegen emits it uninterpreted
   'PythonSource',
@@ -1188,10 +1195,15 @@ const headsOf = (n: Notation): string[] => n.heads ?? [];
 const callHeadsOf = (n: Notation): string[] =>
   n.callTier ? (n.heads !== undefined ? n.heads : [n.name]) : [];
 
+// MathJSON names are arbitrary strings, including Object prototype names.
+function lookupTable<T>(entries: Iterable<readonly [string, T]>): Record<string, T> {
+  return Object.setPrototypeOf(Object.fromEntries(entries), null);
+}
+
 // — codegen views —
 
 // Known function heads -> the SymPy function name to call.
-export const SP_FUNCS: Record<string, string> = Object.fromEntries(
+export const SP_FUNCS: Record<string, string> = lookupTable(
   NOTATION.flatMap((n) =>
     n.sympy === undefined
       ? []
@@ -1202,7 +1214,7 @@ export const SP_FUNCS: Record<string, string> = Object.fromEntries(
 // CE head names that exist in SymPy under a different spelling — `call`
 // resolves these to `sp.<mapped>` rather than a declared worksheet
 // function.
-export const CALL_RENAMES: Record<string, string> = Object.fromEntries(
+export const CALL_RENAMES: Record<string, string> = lookupTable(
   NOTATION.flatMap((n) => {
     const target = n.callSympy ?? n.sympy;
     if (target === undefined) return [];
@@ -1213,7 +1225,7 @@ export const CALL_RENAMES: Record<string, string> = Object.fromEntries(
 );
 
 // \sin^{-1}(x) etc.: CE wraps the base name as ['InverseFunction', 'Sin'].
-export const INVERSE_FUNCS: Record<string, string> = Object.fromEntries(
+export const INVERSE_FUNCS: Record<string, string> = lookupTable(
   NOTATION.flatMap((n) =>
     n.inverse === undefined
       ? []
@@ -1223,7 +1235,7 @@ export const INVERSE_FUNCS: Record<string, string> = Object.fromEntries(
 
 // Minimum arity — a lone `\gcd(10)` or `a\bmod` otherwise emits a call
 // SymPy raises TypeError on at eval time. Keyed by the sympy name.
-export const SP_FUNC_MIN_ARGS: Record<string, number> = Object.fromEntries(
+export const SP_FUNC_MIN_ARGS: Record<string, number> = lookupTable(
   NOTATION.filter(
     (n) => n.minArgs !== undefined && n.sympy !== undefined,
   ).map((n) => [n.sympy as string, n.minArgs as number] as const),
@@ -1231,7 +1243,7 @@ export const SP_FUNC_MIN_ARGS: Record<string, number> = Object.fromEntries(
 
 // Matrix word ops emitted as method calls (`\mathrm{trace}(A)` ->
 // `(A).trace()`); CE may capitalize `tr` -> `Trace`.
-export const MATRIX_METHODS: Record<string, string> = Object.fromEntries(
+export const MATRIX_METHODS: Record<string, string> = lookupTable(
   NOTATION.flatMap((n) =>
     n.matrixMethod === undefined
       ? []
@@ -1251,7 +1263,7 @@ export const SETISH_SYMBOLS = new Set(
 // per-emission via the emitter's `sp` getter so `from sympy import *`
 // mode emits bare names). `True`/`False` are Python builtins and stay
 // unqualified in both modes.
-export const CONSTANTS: Record<string, string> = Object.fromEntries(
+export const CONSTANTS: Record<string, string> = lookupTable(
   NOTATION.filter((n) => n.constant !== undefined).map(
     (n) => [n.name, n.constant as string] as const,
   ),
@@ -1262,7 +1274,7 @@ export const CONSTANTS: Record<string, string> = Object.fromEntries(
 // or integer intersections). Templates fill the `sp.` qualifier slot so
 // names can't drift out of qualification.
 export const LEAF_SETS: Record<string, (sp: string) => string> =
-  Object.fromEntries(
+  lookupTable(
     NOTATION.filter((n) => n.leafSet !== undefined).map((n) => {
       const tpl = n.leafSet as string;
       return [n.name, (sp: string) => tpl.replaceAll('{sp}', sp)] as const;
@@ -1277,7 +1289,7 @@ export const LEAF_SETS: Record<string, (sp: string) => string> =
 export const SET_CONSTRAINTS: Record<
   string,
   { kwargs: string[]; preds: string[] }
-> = Object.fromEntries(
+> = lookupTable(
   NOTATION.filter((n) => n.constraint !== undefined).map(
     (n) => [n.name, n.constraint as SetConstraint] as const,
   ),
@@ -1287,7 +1299,7 @@ export const SET_CONSTRAINTS: Record<
 // `\varepsilon` mints `Symbol("epsilonSymbol")`, showing the word
 // "epsilonSymbol". Map to a latex name the printer renders as the
 // intended glyph.
-export const CE_DISPLAY_NAMES: Record<string, string> = Object.fromEntries(
+export const CE_DISPLAY_NAMES: Record<string, string> = lookupTable(
   NOTATION.filter((n) => n.display !== undefined).map(
     (n) => [n.name, n.display as string] as const,
   ),

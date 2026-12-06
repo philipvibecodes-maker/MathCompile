@@ -1,17 +1,25 @@
 import type { Issue, MathJson } from '../ir';
 import type { StatementOut } from './types';
 import { isArr, isStr, isHead, headOf } from './nodes';
-import { freeNames } from './analysis';
+import { isVariableName, freeNames } from './analysis';
 
 // Plot generation needs recursive expression emission and a small view of
 // name/signature state. It does not own scope or statement compilation.
 interface PlotEmitter {
   emit(node: MathJson | undefined, minPrec?: number): string;
+  matrixValued(node: MathJson | undefined, minted?: boolean): boolean;
   scope: {
     qualified: boolean;
+    isValueBound(name: string): boolean;
+    plotBindings: ReadonlyMap<string, { vars: string[]; components?: number }>;
     ident(name: string): string;
+    withLambdaBound<T>(names: string[], fn: () => T): T;
     decls: { declaredFns: ReadonlySet<string> };
-    emit: { fnArgs: ReadonlyMap<string, MathJson[]> };
+    emit: {
+      fnArgs: ReadonlyMap<string, MathJson[]>;
+      lambdaParams: ReadonlyMap<string, MathJson[]>;
+      matrixFnLengths: ReadonlyMap<string, number>;
+    };
     flag(severity: Issue['severity'], message: string): void;
   };
 }
@@ -53,7 +61,11 @@ export interface PlotBound {
   hi?: MathJson;
 }
 
-export function plotDomainBounds(cond: MathJson | undefined): PlotBound[] {
+export function plotDomainBounds(
+  cond: MathJson | undefined,
+  canVary: (name: string) => boolean = () => true,
+): PlotBound[] {
+  const variable = (node: MathJson): node is string => isVariableName(node) && canVary(node);
   const out: PlotBound[] = [];
   // `0 ≤ x ≤ 5` normalizes to And(0 ≤ x, x ≤ 5) — one variable's ends
   // arrive as separate items; merge them into a single entry.
@@ -94,7 +106,7 @@ export function plotDomainBounds(cond: MathJson | undefined): PlotBound[] {
     }
     if (h === 'Element') {
       const [lhs, rhs] = [n[1], n[2]];
-      if (isStr(lhs)) {
+      if (variable(lhs)) {
         const iv = intervalOf(rhs);
         if (iv) push({ v: lhs, ...iv });
         return;
@@ -128,7 +140,7 @@ export function plotDomainBounds(cond: MathJson | undefined): PlotBound[] {
         if (names.length === ivs.length)
           names.forEach((v, i) => {
             const iv = intervalOf(ivs[i]);
-            if (iv && isStr(v)) push({ v, ...iv });
+            if (iv && variable(v)) push({ v, ...iv });
           });
       }
       return;
@@ -140,7 +152,7 @@ export function plotDomainBounds(cond: MathJson | undefined): PlotBound[] {
       h === 'GreaterEqual'
     ) {
       const less = h === 'Less' || h === 'LessEqual';
-      if (n.length === 4 && isStr(n[2])) {
+      if (n.length === 4 && variable(n[2])) {
         // `a < x < b` arrives flat; Greater flips the ends.
         push(
           less
@@ -151,15 +163,21 @@ export function plotDomainBounds(cond: MathJson | undefined): PlotBound[] {
       }
       if (n.length === 3) {
         const [a, b] = [n[1], n[2]];
-        if (isStr(a) && !isStr(b))
+        if (variable(a) && !variable(b))
           push(less ? { v: a, hi: b } : { v: a, lo: b });
-        else if (isStr(b) && !isStr(a))
+        else if (variable(b) && !variable(a))
           push(less ? { v: b, lo: a } : { v: b, hi: a });
       }
     }
   };
   if (cond !== undefined) item(cond);
   return out;
+}
+
+export function plotVariables(node: MathJson, scope: PlotEmitter['scope']): string[] {
+  return [...new Set(freeNames(node).flatMap((name) =>
+    scope.plotBindings.get(name)?.vars ?? (scope.isValueBound(name) ? [] : [name]),
+  ))].sort();
 }
 
 // The python-target lowering of a `Plot` statement: the matching
@@ -174,19 +192,26 @@ export function emitPlotPython(
   domain?: Map<string, { lo?: string; hi?: string }>,
 ): StatementOut {
   const sp = emitter.scope.qualified ? 'sp.' : '';
-  const vars = [...new Set(freeNames(expr))].sort();
+  const lambda = isHead(expr, 'Function') ? expr : undefined;
+  const body = lambda?.[1] ?? expr;
+  const params = lambda?.slice(2).filter(isStr);
+  const vars = plotVariables(body, emitter.scope);
+  const binding = isStr(body) ? emitter.scope.plotBindings.get(body) : undefined;
+  const functionLength = isStr(body) ? emitter.scope.emit.matrixFnLengths.get(body) : undefined;
+  const boundVectorLength = binding?.components ?? functionLength;
   const applied =
     isStr(expr) && emitter.scope.decls.declaredFns.has(expr)
-      ? emitter.scope.emit.fnArgs.get(expr)?.filter(isStr)
+      ? (emitter.scope.emit.lambdaParams.get(expr) ?? emitter.scope.emit.fnArgs.get(expr))?.filter(isStr)
       : undefined;
   // `\text{plot} f` after a def: f's recorded params make the applied
   // signature (an unknown-arity Function decl can't be sampled).
   const comps =
     applied !== undefined && applied.length > 0
       ? [expr]
-      : (plotComponents(expr) ?? []);
-  const callVars = applied !== undefined && applied.length > 0 ? applied : vars;
+      : (plotComponents(body) ?? []);
+  const callVars = params ?? (applied !== undefined && applied.length > 0 ? applied : vars);
   const emitComp = emitPlotComp(emitter, callVars);
+  const vectorText = functionLength === undefined ? emitted : emitComp(body);
   // A `\text{for}` domain bound overrides that end of the variable's
   // range; a bound naming a variable outside the signature is dead.
   if (domain)
@@ -196,14 +221,12 @@ export function emitPlotPython(
           'note',
           `plot: '${k}' isn't a variable of the plotted expression — its bound is ignored`,
         );
-  const rng = (v: string, lo: number, hi: number) => {
+  const rng = (v: string, symbol: string, lo: number, hi: number) => {
     const r = domain?.get(v);
-    return `(${emitter.scope.ident(v)}, ${r?.lo ?? lo}, ${r?.hi ?? hi})`;
+    return `(${symbol}, ${r?.lo ?? lo}, ${r?.hi ?? hi})`;
   };
-  const R1 = (v: string) => rng(v, -10, 10);
-  const R2 = (v: string) => rng(v, -3, 3);
   const d = callVars.length;
-  const c = comps.length;
+  const c = boundVectorLength ?? comps.length;
   const unplottable = (why: string): StatementOut => {
     emitter.scope.flag(
       'note',
@@ -211,17 +234,30 @@ export function emitPlotPython(
     );
     return { lines: [`# plot(${emitted}) — ${why}`] };
   };
-  if (isHead(expr, 'Interval'))
+  if (isHead(body, 'Interval'))
     return unplottable(
       'an interval is a set, not a curve — write components as a column vector (e.g. \\begin{pmatrix})',
     );
+  if (boundVectorLength === undefined && !isHead(body, 'Matrix') && emitter.matrixValued(body, true))
+    return unplottable('the vector dimensions are unknown');
   if (d === 0 || c === 0)
     return unplottable('nothing varies — the expression is constant');
   if (d > 2)
     return unplottable(`a function of ${d} variables can't be plotted`);
   if (c > 3)
     return unplottable(`${c} output components is too many to plot`);
-  const [e0, e1, e2] = comps.map(emitComp);
+  const emitSignature = () => ({
+    components: boundVectorLength === undefined
+      ? comps.map(emitComp)
+      : Array.from({ length: boundVectorLength }, (_, i) => `${vectorText}[${i}]`),
+    symbols: callVars.map((v) => params === undefined ? emitter.scope.ident(v) : emitter.emit(v)),
+  });
+  const { components, symbols } = params === undefined
+    ? emitSignature()
+    : emitter.scope.withLambdaBound(params, emitSignature);
+  const [e0, e1, e2] = components;
+  const R1 = (v: string) => rng(v, symbols[callVars.indexOf(v)], -10, 10);
+  const R2 = (v: string) => rng(v, symbols[callVars.indexOf(v)], -3, 3);
   const [w0, w1] = callVars;
   if (d === 1 && c === 1)
     return { lines: [`${sp}plot(${e0}, ${R1(w0)})`], plot: true };
@@ -251,11 +287,11 @@ export function emitPlotPython(
   // plotting call; the image-of-grid view has no SymPy equivalent, so
   // its program rides along as comments under it (the calculator
   // target renders both interactively behind the figure's mode menu).
-  const field = emitPlotFieldPython(expr, comps, callVars, emitter, [
+  const field = emitPlotFieldPython(components, [
     R2(w0),
     R2(w1),
   ]);
-  const image = emitPlotImagePython(expr, comps, callVars, emitter, [
+  const image = emitPlotImagePython(components, symbols, sp, [
     domain?.get(w0)?.lo ?? '-3',
     domain?.get(w0)?.hi ?? '3',
     domain?.get(w1)?.lo ?? '-3',
@@ -287,14 +323,10 @@ const emitPlotComp =
 // so the import line rides ahead of the call rather than relying on a
 // `sp.` prefix; in import-* mode the bare name is already the right one.
 function emitPlotFieldPython(
-  _expr: MathJson,
-  comps: MathJson[],
-  callVars: string[],
-  emitter: PlotEmitter,
+  components: string[],
   rngs: [string, string],
 ): StatementOut {
-  const emitComp = emitPlotComp(emitter, callVars);
-  const [e0, e1] = comps.map(emitComp);
+  const [e0, e1] = components;
   return {
     lines: [
       'from sympy.plotting import plot_vector_field',
@@ -311,15 +343,13 @@ function emitPlotFieldPython(
 // documenting the second view the calculator's mode menu offers. Not
 // executed by our pipeline, so `plot` stays unset.
 function emitPlotImagePython(
-  _expr: MathJson,
-  comps: MathJson[],
-  callVars: string[],
-  emitter: PlotEmitter,
+  components: string[],
+  symbols: string[],
+  sp: string,
   dom: [string, string, string, string] = ['-3', '3', '-3', '3'],
 ): StatementOut {
-  const sp = emitter.scope.qualified ? 'sp.' : '';
-  const [v0, v1] = callVars.map((v) => emitter.scope.ident(v));
-  const [e0, e1] = comps.map(emitPlotComp(emitter, callVars));
+  const [v0, v1] = symbols;
+  const [e0, e1] = components;
   const [x0, x1, y0, y1] = dom;
   return {
     lines: [

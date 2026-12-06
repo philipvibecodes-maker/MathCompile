@@ -6,7 +6,7 @@ import { freeNames, firstFreeCapital } from './analysis';
 import { PREC_ADD, PREC_ATOM } from './precedence';
 
 interface BoundOperatorEmitter extends ExpressionEmitter {
-  matrixShape(node: MathJson | undefined): string | null;
+  matrixShape(node: MathJson | undefined, emitted: string): string | null;
 }
 
 type BoundOperator = 'Integrate' | 'Sum' | 'Product' | 'BigUnion' | 'BigIntersection' | 'Limit';
@@ -28,9 +28,9 @@ export function emitBoundOperator(
         // an inner constant integrates into a real term (`∬f dx dy` ->
         // F + C·y + D). The emitted program nests integrate() calls so
         // each level's constant is visible.
-        const constTerm = () => {
+        const constTerm = (bodyText: string) => {
           const c = firstFreeCapital(emitter.scope.emit.constNames);
-          const shape = emitter.matrixShape(body);
+          const shape = emitter.matrixShape(body, bodyText);
           return shape
             ? `${emitter.sp}MatrixSymbol(${JSON.stringify(c)}, ${shape})`
             : `${emitter.sp}Symbol(${JSON.stringify(c)})`;
@@ -158,6 +158,7 @@ export function emitBoundOperator(
         }
         // The integration variable is bound for the body's emission (a
         // bound `i` stays a symbol instead of resolving to sp.I).
+        const outer = emitter.scope.outsideOperator();
         const finish = (): [string, number] => {
           const hasLo = !missing(lo);
           const hasHi = !missing(hi);
@@ -178,7 +179,7 @@ export function emitBoundOperator(
                 `${emitter.sp}integrate(${emitter.emit(body)}, ${vars
                   .map(
                     (w) =>
-                      `(${emitter.emit(w)}, ${emitter.emit(lo)}, ${emitter.emit(hi)})`,
+                      `(${emitter.emit(w)}, ${outer(() => emitter.emit(lo))}, ${outer(() => emitter.emit(hi))})`,
                   )
                   .join(', ')})`,
                 PREC_ATOM,
@@ -186,14 +187,15 @@ export function emitBoundOperator(
             // Indefinite: a nested call per level so each `+ C`
             // integrates through — `integrate(f, x, y) + C` would show
             // one constant where the antiderivative has one per level.
-            let acc = `${emitter.sp}integrate(${emitter.emit(body)}, ${emitter.emit(vars[0])}) + ${constTerm()}`;
+            const bodyText = emitter.emit(body);
+            let acc = `${emitter.sp}integrate(${bodyText}, ${emitter.emit(vars[0])}) + ${constTerm(bodyText)}`;
             for (const w of vars.slice(1))
-              acc = `${emitter.sp}integrate(${acc}, ${emitter.emit(w)}) + ${constTerm()}`;
+              acc = `${emitter.sp}integrate(${acc}, ${emitter.emit(w)}) + ${constTerm(bodyText)}`;
             return [acc, PREC_ADD];
           }
           if (hasLo)
             return [
-              `${emitter.sp}integrate(${emitter.emit(body)}, (${emitter.emit(v)}, ${emitter.emit(lo)}, ${emitter.emit(hi)}))`,
+              `${emitter.sp}integrate(${emitter.emit(body)}, (${emitter.emit(v)}, ${outer(() => emitter.emit(lo))}, ${outer(() => emitter.emit(hi))}))`,
               PREC_ATOM,
             ];
           // Indefinite: append the constant of integration (`+ C`) at
@@ -202,13 +204,14 @@ export function emitBoundOperator(
           // `(x**2/2 + C)**2`) or inside an outer integrand. A matrix
           // integrand's constant is a matrix too — `Matrix + Symbol`
           // raises TypeError, so emit a same-shape MatrixSymbol.
-          const indefinite = `${emitter.sp}integrate(${emitter.emit(body)}, ${emitter.emit(v)})`;
-          return [`${indefinite} + ${constTerm()}`, PREC_ADD];
+          const bodyText = emitter.emit(body);
+          const indefinite = `${emitter.sp}integrate(${bodyText}, ${emitter.emit(v)})`;
+          return [`${indefinite} + ${constTerm(bodyText)}`, PREC_ADD];
         };
-        return emitter.scope.withLambdaBound(
-          isStr(v) ? [v, ...extraVars] : [],
-          finish,
-        );
+        const vars = isStr(v) ? [v, ...extraVars] : [];
+        return missing(lo) || missing(hi)
+          ? emitter.scope.withLambdaBound(vars, finish, true)
+          : emitter.scope.withIndexSymbols(vars, finish);
       }
       case 'Sum':
       case 'Product': {
@@ -243,6 +246,7 @@ export function emitBoundOperator(
         // SymPy has no boundless/partial Sum or Product form — every
         // shape except a complete (var, lo, hi) tuple raises ValueError.
         // Flag like the integral's half-bound case and drop the row.
+        const outer = emitter.scope.outsideOperator();
         const finish = (): [string, number] => {
           if (!limits || missing(limits[0])) {
             emitter.scope.flag(
@@ -261,11 +265,11 @@ export function emitBoundOperator(
             return [`${emitter.sp}${h}(${emitter.emit(body)})`, PREC_ATOM];
           }
           return [
-            `${emitter.sp}${eager}(${emitter.emit(body)}, (${emitter.emit(limits[0])}, ${emitter.emit(limits[1])}, ${emitter.emit(limits[2])}))`,
+            `${emitter.sp}${eager}(${emitter.emit(body)}, (${emitter.emit(limits[0])}, ${outer(() => emitter.emit(limits[1]))}, ${outer(() => emitter.emit(limits[2]))}))`,
             PREC_ATOM,
           ];
         };
-        return emitter.scope.withLambdaBound(boundVars, finish);
+        return emitter.scope.withIndexSymbols(boundVars, finish);
       }
       case 'BigUnion':
       case 'BigIntersection': {
@@ -285,8 +289,9 @@ export function emitBoundOperator(
         // iterated directly.
         if (isHead(args[1], 'Element') && isStr(args[1][1])) {
           const v = args[1][1];
-          return emitter.scope.withLambdaBound([v], () => [
-            `${emitter.sp}${op}(*[${emitter.emit(body)} for ${emitter.emit(v)} in ${emitter.emit((args[1] as MathJson[])[2])}])`,
+          const domain = emitter.emit(args[1][2]);
+          return emitter.scope.withIndices([v], () => [
+            `${emitter.sp}${op}(*[${emitter.emit(body)} for ${emitter.emit(v)} in ${domain}])`,
             PREC_ATOM,
           ]);
         }
@@ -295,6 +300,7 @@ export function emitBoundOperator(
           limits && isStr(limits[0]) && !missing(limits[0])
             ? [limits[0]]
             : [];
+        const outer = emitter.scope.outsideOperator();
         const finish = (): [string, number] => {
           if (!limits || missing(limits[0])) {
             emitter.scope.flag(
@@ -323,11 +329,11 @@ export function emitBoundOperator(
             return [`${emitter.sp}${op}(${emitter.emit(body)})`, PREC_ATOM];
           }
           return [
-            `${emitter.sp}${op}(*[${emitter.emit(body)} for ${emitter.emit(limits[0])} in ${emitter.sp}Range(${emitter.emit(limits[1])}, ${emitter.emit(limits[2])} + 1)])`,
+            `${emitter.sp}${op}(*[${emitter.emit(body)} for ${emitter.emit(limits[0])} in ${emitter.sp}Range(${outer(() => emitter.emit(limits[1]))}, ${outer(() => emitter.emit(limits[2]))} + 1)])`,
             PREC_ATOM,
           ];
         };
-        return emitter.scope.withLambdaBound(boundVars, finish);
+        return emitter.scope.withIndices(boundVars, finish);
       }
       case 'Limit': {
         // ["Limit", ["Function", body, x], value] or
@@ -335,6 +341,7 @@ export function emitBoundOperator(
         // (one-sided limits); defensive flat form ["Limit", expr, x,
         // value] too.
         const { body, params } = unwrapLambda(args[0]);
+        const outer = emitter.scope.outsideOperator();
         if (isHead(args[0], 'Function')) {
           const v = params[0] ?? 'x';
           // CE carries `x \to a^{\pm}` as a ±1 third arg. Without a
@@ -346,21 +353,21 @@ export function emitBoundOperator(
                 ? '+'
                 : '-'
               : '+-';
-          return emitter.scope.withLambdaBound(isStr(v) ? [v] : [], () => [
-            `${emitter.sp}limit(${emitter.emit(body)}, ${emitter.emit(v)}, ${emitter.emit(args[1])}, dir='${dir}')`,
+          return emitter.scope.withIndexSymbols(isStr(v) ? [v] : [], () => [
+            `${emitter.sp}limit(${emitter.emit(body)}, ${emitter.emit(v)}, ${outer(() => emitter.emit(args[1]))}, dir='${dir}')`,
             PREC_ATOM,
           ]);
         }
         if (args.length >= 3)
-          return [
-            `${emitter.sp}limit(${emitter.emit(body)}, ${emitter.emit(args[1])}, ${emitter.emit(args[2])})`,
+          return emitter.scope.withIndexSymbols(isStr(args[1]) ? [args[1]] : [], () => [
+            `${emitter.sp}limit(${emitter.emit(body)}, ${emitter.emit(args[1])}, ${outer(() => emitter.emit(args[2]))})`,
             PREC_ATOM,
-          ];
+          ]);
         const v = params[0] ?? 'x';
-        return [
-          `${emitter.sp}limit(${emitter.emit(body)}, ${emitter.emit(v)}, ${emitter.emit(args[1])})`,
+        return emitter.scope.withIndexSymbols(isStr(v) ? [v] : [], () => [
+          `${emitter.sp}limit(${emitter.emit(body)}, ${emitter.emit(v)}, ${outer(() => emitter.emit(args[1]))})`,
           PREC_ATOM,
-        ];
+        ]);
       }
   }
 }

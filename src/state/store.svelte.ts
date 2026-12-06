@@ -17,6 +17,7 @@ import {
   persistCells,
   removeStoredWorksheet,
   renameStoredWorksheet,
+  savePrefs,
   setActiveWorksheet,
   uniqueWorksheetName,
   upsertWorksheet,
@@ -28,7 +29,7 @@ import {
 // python source in a plain code field. For a python cell `latex` is
 // the source text and `json` is the PythonSource statement node —
 // codegen emits it verbatim either way.
-export type CellKind = 'math' | 'python';
+export type CellKind = 'math' | 'python' | 'markdown';
 
 export interface Cell {
   id: number;
@@ -44,6 +45,7 @@ export type Edge = 'start' | 'end';
 // The cell source's pipeline form: latex parses to MathJSON; python
 // source wraps whole as the verbatim PythonSource statement.
 function sourceJson(kind: CellKind, src: string): MathJson | undefined {
+  if (kind === 'markdown') return undefined;
   if (kind === 'python')
     return src.trim() === '' ? undefined : ['PythonSource', src];
   return parseCellLatex(src);
@@ -86,7 +88,7 @@ function initWorkbook(): {
   }
   const active = wb.sheets.find((s) => s.id === wb.active) ?? wb.sheets[0];
   return {
-    sheets: wb.sheets.map(({ id, name }) => ({ id, name })),
+    sheets: wb.sheets.map(({ cells: _cells, ...meta }) => meta),
     activeId: active.id,
     cells: hydrateCells(active.cells),
   };
@@ -117,10 +119,16 @@ export class AppStore {
   cells = $state<Cell[]>(this.boot.cells);
   focusedId = $state<number>(this.cells[0].id);
   focusEdge = $state<Edge | undefined>(undefined);
-  target = $state<TargetId>(loadPrefs().target ?? 'calculator');
+  private outputTarget = $state<TargetId>(loadPrefs().target ?? 'calculator');
+  get target(): TargetId {
+    return this.outputTarget;
+  }
+  set target(target: TargetId) {
+    // Only an explicit selection should replace the saved output target.
+    this.outputTarget = target;
+    savePrefs({ target });
+  }
   smartMode = $state(loadPrefs().smartMode ?? true);
-  // Calculator code blocks show the `e = ...` capture lines when on.
-  showPlumbing = $state(loadPrefs().showPlumbing ?? false);
   guideOpen = $state(loadPrefs().guideOpen ?? true);
   // "How do I…" customization: the section lists pinnedHelp, which
   // starts as the catalog's default set on a fresh install — an empty
@@ -176,6 +184,18 @@ export class AppStore {
     return this.worksheets.find((w) => w.id === this.activeWorksheetId);
   }
 
+  get subscriptDerivatives(): boolean {
+    return this.activeWorksheet?.subscriptDerivatives ?? false;
+  }
+
+  setSubscriptDerivatives(enabled: boolean) {
+    const sheet = this.activeWorksheet;
+    if (!sheet) return;
+    sheet.subscriptDerivatives = enabled || undefined;
+    this.persist();
+    flushPendingCells();
+  }
+
   switchWorksheet(id: string) {
     if (id === this.activeWorksheetId) return;
     if (!this.worksheets.some((w) => w.id === id)) return;
@@ -223,16 +243,21 @@ export class AppStore {
 
   // A saved file opens as a new worksheet; its cell ids are remapped so
   // they can't collide with ids already in the workbook.
-  importWorksheet(name: string, cells: StoredCell[]) {
+  importWorksheet(
+    name: string,
+    cells: StoredCell[],
+    subscriptDerivatives?: boolean,
+  ) {
     flushPendingCells();
     const remapped = cells.map((c) => ({
       id: nextId++,
       latex: c.latex,
-      ...(c.kind === 'python' ? { kind: 'python' as const } : {}),
+      ...(c.kind === 'python' || c.kind === 'markdown' ? { kind: c.kind } : {}),
     }));
     const meta: WorksheetMeta = {
       id: newWorksheetId(),
       name: uniqueWorksheetName(name.trim() || 'Imported', this.worksheets),
+      ...(subscriptDerivatives ? { subscriptDerivatives: true } : {}),
     };
     upsertWorksheet({ ...meta, cells: remapped });
     this.worksheets = [...this.worksheets, meta];
@@ -249,10 +274,14 @@ export class AppStore {
         ? this.cells.map((c) => ({
             id: c.id,
             latex: c.latex,
-            ...(c.kind === 'python' ? { kind: 'python' as const } : {}),
+            ...(c.kind === 'python' || c.kind === 'markdown' ? { kind: c.kind } : {}),
           }))
         : (loadWorksheetCells(id) ?? []);
-    return { name: meta.name, cells };
+    return {
+      name: meta.name,
+      cells,
+      ...(meta.subscriptDerivatives ? { subscriptDerivatives: true } : {}),
+    };
   }
 
   focusCell(id: number, edge?: Edge) {
@@ -320,6 +349,10 @@ export class AppStore {
   // position as addCell.
   addPythonCell(afterId?: number): number {
     return this.addCell(afterId, '', 'python');
+  }
+
+  addMarkdownCell(afterId?: number): number {
+    return this.addCell(afterId, '', 'markdown');
   }
 
   removeCell(id: number) {

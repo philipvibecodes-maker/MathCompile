@@ -8,25 +8,20 @@ export interface StatementOut {
    * worker so the row displays `x = a1, a2, …`. Emitted verbatim (no
    * calcEval wrap) since the pipeline call is part of the line. */
   calcLines?: string[];
-  /** Expression to eval for the statement's displayed value — set only
-   * for non-expression statements (Assign/Def), whose `lines` exec first
-   * and this evals for the row (e.g. `a = 5` shows `a = 5`). Undefined
-   * means the emitted code itself is the display expression. */
-  display?: string;
-  /** The statement binds a name (Assign/Def/Declare) — its `display`
-   * echoes the definition itself, so the shown program drops its
-   * `e = …` capture line even in the plumbing view. */
-  defines?: boolean;
   /** The statement produces a plot, not a value — the calc path must not
    * wrap its line in clean_and_simplify (the row carries sampled data). */
   plot?: boolean;
-  /** Execs for side effects only (a defs-only PythonSource) — the
+  /** A math declaration has no answer row, even if all its code is in the prelude. */
+  declaration?: boolean;
+  /** Execs for side effects only (a verbatim PythonSource) — the
    * calculator runs it but produces no result row. */
   silent?: boolean;
 }
 
 
 export interface CellInput {
+  /** A blank Python cell has a kind even before it produces IR. */
+  kind?: string;
   json?: MathJson;
 }
 
@@ -64,20 +59,17 @@ export interface CompileOptions extends NormalizeOptions {
 
 
 export interface CalcStatement {
-  /** Python source for the statement: exec'd (Assign/Def) or eval'd
-   * (expression) by the calculator worker. */
+  /** Literal Python source executed by the calculator worker. Result-producing
+   * math statements visibly assign `_mc_display_value`; Python source is
+   * executed verbatim with `silent` and has no implicit result semantics. */
   code: string;
-  /** When set, `code` execs first, then this evals for the row's value.
-   * Absent = `code` evals directly for the row. */
-  display?: string;
-  /** The statement binds a name (assign/def/declare) — the shown
-   * program never inlines its `e = <display>` capture line, even in
-   * the plumbing view (the display just echoes the definition). */
-  defines?: boolean;
-  /** Execs for side effects only (a defs-only python source) — the
-   * worker binds the names and returns a marker row the client drops,
-   * so no result row shows. */
+  /** The worker executes this statement without producing a result row.
+   * Verbatim Python can still produce captured stdout. */
   silent?: boolean;
+  /** A membership query shows an unknown result if SymPy cannot decide it. */
+  membershipTest?: true;
+  /** Silent math declarations still participate in the math-only snapshot cache. */
+  declaration?: boolean;
   /** Set when the statement itself failed to emit — reported as an
    * error row in place so the cell keeps written order. */
   error?: string;

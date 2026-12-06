@@ -252,7 +252,7 @@ test('Python output spells sign subscripts as readable identifiers', async () =>
   await expect(output).toContainText('x_minus_ - x_plus_');
 });
 
-test('Python output warns when another cell redefines a variable', async () => {
+test('Python output rejects a second math binding', async () => {
   await cell(page, 0).evaluate((el) => {
     (el as { value: string }).value = 'a=2';
   });
@@ -262,8 +262,8 @@ test('Python output warns when another cell redefines a variable', async () => {
   });
   await setTarget(page, 'python');
   const row = page.locator('.expr-row').nth(1);
-  await expect(row.locator('.cell-python')).toContainText('a = 3');
-  await expect(row.locator('.cell-issues')).toContainText('Warning: "a" is redefined');
+  await expect(row.locator('.cell-python')).not.toContainText('a = 3');
+  await expect(row.locator('.cell-issues')).toContainText('math bindings are immutable');
 });
 
 // \antid is an insertion alias for a boundless indefinite ∫ — the latex
@@ -399,4 +399,45 @@ test('latex output shows multi-line cells as separate lines', async () => {
     .first()
     .evaluate((el) => el.textContent);
   expect(text).toBe('x\\\\\ny');
+});
+
+test('let declares an assumption while a bare comparison stays symbolic', async () => {
+  await setTarget(page, 'python');
+  await cell(page, 0).pressSequentially('a>0');
+  const output = page.locator('.cell-python').first();
+  await expect(output).toContainText('Symbol("a")');
+  await expect(output).toContainText('Gt(a, 0)');
+
+  await clearFirstCell(page);
+  await cell(page, 0).pressSequentially('leta>0');
+  await expect(output).toContainText('Symbol("a", positive=True)');
+});
+
+test('subscript derivatives are opt-in per worksheet, while explicit partials always work', async () => {
+  const output = page.locator('.cell-python').first();
+  const toggle = page.getByRole('checkbox', { name: 'Subscript derivatives' });
+  await cell(page, 0).evaluate((el) => {
+    (el as { value: string }).value = 'u_{xy}=0';
+  });
+  await setTarget(page, 'python');
+  await expect(output).toContainText('u_xy = Integer(0)');
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  await expect(output).toContainText('diff(u(x, y), x, y)');
+  await expect(page.locator('.cell-issues')).toContainText('u_xy is a partial derivative');
+
+  await page.reload();
+  await expect(output).toContainText('diff(u(x, y), x, y)');
+  await page.locator('.worksheets-btn').click();
+  await page.locator('.ws-action', { hasText: 'New worksheet' }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(toggle).not.toBeChecked();
+  await page.getByRole('button', { name: 'Close settings' }).click();
+
+  await cell(page, 0).evaluate((el) => {
+    (el as { value: string }).value = String.raw`\D_{xy} u`;
+  });
+  await expect(output).toContainText('diff(u(x, y), x, y)');
 });

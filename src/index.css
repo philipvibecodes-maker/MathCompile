@@ -483,6 +483,74 @@ body {
   pointer-events: none;
 }
 
+/* Markdown cells keep editable source and rendered explanation together.
+   Raw HTML is escaped by MarkdownField; the preview is documentation only
+   and never enters the compiler/calculator pipeline. */
+.expr-row .md-field {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  padding: 8px 12px;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.md-tag {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  top: 4px;
+  right: 8px;
+  color: var(--faint);
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.md-editor .typodown {
+  --td-bg: transparent;
+  --td-fg: var(--text);
+  --td-muted: var(--muted);
+  --td-faint: var(--faint);
+  --td-border: var(--border);
+  --td-border-muted: var(--border);
+  --td-link: var(--accent-text);
+  --td-code-bg: var(--bg);
+  --td-code-fg: var(--text);
+  --td-block-bg: var(--bg);
+  --td-code-block-bg: var(--bg);
+  min-width: 0;
+}
+
+.md-editor .typodown,
+.md-editor .typodown .cm-editor,
+.md-editor .typodown .cm-scroller {
+  background: transparent;
+}
+
+.md-editor .cm-td-toolbar-anchor {
+  display: none;
+}
+
+.md-editor .typodown .cm-content {
+  padding: 4px 26px 4px 0;
+}
+
+.md-editor .typodown :is(.cm-td-h1, .cm-td-h2) {
+  top: auto;
+  line-height: 1.25;
+}
+
+/* Typodown keeps its selection when focus leaves the editor. */
+.md-editor .typodown .cm-editor:not(.cm-focused) .cm-td-heading.cm-td-mark {
+  display: none;
+}
+
+.md-editor .typodown .cm-editor.cm-focused {
+  outline: none;
+}
+
 /* Autocomplete dropdown anchored under the caret/command input. */
 .mc-ac {
   position: absolute;
@@ -985,6 +1053,11 @@ body {
   margin-left: auto;
 }
 
+.settings-description {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
 /* Prototype knob: fade-duration slider in the output header. */
 .fade-slider {
   display: flex;
@@ -1180,14 +1253,15 @@ body {
 
 /* Calculator output (target = calculator): one SymPy result per cell row. */
 .calc-output {
+  --calc-line-min-height: 24px;
   position: relative;
-  align-items: flex-start;
+  flex-direction: column;
+  align-items: stretch;
   padding-top: 6px;
   padding-bottom: 6px;
 }
 
 .calc-rows {
-  flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -1203,6 +1277,45 @@ body {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+/* Reserve the same space for a short result, an error, or an evaluation
+   status. Tall math and wrapped diagnostics can still grow naturally. */
+.calc-row,
+.calc-output > .issue-line,
+.calc-output > .calc-status {
+  min-height: var(--calc-line-min-height);
+}
+
+.calc-output > .calc-status {
+  align-content: center;
+}
+
+.calc-row-content {
+  min-width: 0;
+  min-height: inherit;
+}
+
+.calc-row-content > .issue-line {
+  min-height: var(--calc-line-min-height);
+}
+
+.calc-stdout {
+  margin: 0;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.calc-row.updating {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.calc-stale {
+  flex: none;
+  white-space: nowrap;
 }
 
 /* A failing row's issue panel: the same floating-panel chrome as
@@ -1312,7 +1425,8 @@ body {
 
 /* Tag under dimmed interim rows: the shown answer is a Compute Engine
    estimate, not the SymPy result that replaces it. */
-.calc-interim {
+.calc-interim,
+.calc-stale {
   font-size: 11px;
   color: var(--faint);
 }

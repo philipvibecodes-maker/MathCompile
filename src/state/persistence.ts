@@ -28,7 +28,6 @@ export interface Prefs {
   // hidden from it (see src/help/topics.ts).
   pinnedHelp?: string[];
   hiddenHelp?: string[];
-  showPlumbing?: boolean;
   importAll?: boolean;
   pairTuple?: PairTupleMode;
   fadeMs?: number;
@@ -56,8 +55,6 @@ export function loadPrefs(): Prefs {
       hiddenHelp: Array.isArray(p.hiddenHelp)
         ? p.hiddenHelp.filter((id): id is string => typeof id === 'string')
         : undefined,
-      showPlumbing:
-        typeof p.showPlumbing === 'boolean' ? p.showPlumbing : undefined,
       importAll:
         typeof p.importAll === 'boolean' ? p.importAll : undefined,
       pairTuple:
@@ -74,9 +71,9 @@ export function loadPrefs(): Prefs {
   }
 }
 
-export function savePrefs(prefs: Required<Prefs>): void {
+export function savePrefs(prefs: Prefs): void {
   try {
-    storage()?.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    storage()?.setItem(PREFS_STORAGE_KEY, JSON.stringify({ ...loadPrefs(), ...prefs }));
   } catch {
     // Storage full or disabled — prefs simply don't persist.
   }
@@ -156,12 +153,13 @@ export function recordMatrixDims(rows: number, cols: number): void {
 export interface StoredCell {
   id: number;
   latex: string;
-  kind?: 'python';
+  kind?: 'python' | 'markdown';
 }
 
 export interface WorksheetMeta {
   id: string;
   name: string;
+  subscriptDerivatives?: boolean;
 }
 
 export interface StoredWorksheet extends WorksheetMeta {
@@ -211,15 +209,17 @@ const isStoredCell = (c: unknown): c is StoredCell =>
   c !== null &&
   typeof (c as StoredCell).id === 'number' &&
   typeof (c as StoredCell).latex === 'string' &&
-  ((c as StoredCell).kind === undefined || (c as StoredCell).kind === 'python');
+  ((c as StoredCell).kind === undefined ||
+    (c as StoredCell).kind === 'python' ||
+    (c as StoredCell).kind === 'markdown');
 
 function parseCellsArray(parsed: unknown): StoredCell[] {
   if (!Array.isArray(parsed)) return [];
   return parsed
     .filter(isStoredCell)
     .map((c) =>
-      c.kind === 'python'
-        ? { id: c.id, latex: c.latex, kind: 'python' }
+      c.kind === 'python' || c.kind === 'markdown'
+        ? { id: c.id, latex: c.latex, kind: c.kind }
         : { id: c.id, latex: c.latex },
     );
 }
@@ -269,7 +269,12 @@ function readWorkbook(): Workbook | null {
               typeof s.name === 'string' &&
               Array.isArray(s.cells),
           )
-          .map((s) => ({ id: s.id, name: s.name, cells: parseCellsArray(s.cells) }));
+          .map((s) => ({
+            id: s.id,
+            name: s.name,
+            ...(s.subscriptDerivatives === true ? { subscriptDerivatives: true } : {}),
+            cells: parseCellsArray(s.cells),
+          }));
         if (valid.length > 0) {
           const active = valid.some((s) => s.id === (parsed as Workbook).active)
             ? (parsed as Workbook).active
@@ -363,16 +368,23 @@ function flushCells(): void {
   const { sheet, cells } = pending;
   pending = undefined;
   const snapshot = cells.map((c) =>
-    c.kind === 'python'
-      ? { id: c.id, latex: c.latex, kind: 'python' as const }
+    c.kind === 'python' || c.kind === 'markdown'
+      ? { id: c.id, latex: c.latex, kind: c.kind }
       : { id: c.id, latex: c.latex },
   );
   mutateWorkbook((wb) => {
     const i = wb.sheets.findIndex((s) => s.id === sheet.id);
     // An existing record keeps its stored name (a rename may have landed
     // after this write was scheduled); a new one takes the meta's.
-    if (i >= 0) wb.sheets[i] = { ...wb.sheets[i], cells: snapshot };
-    else wb.sheets.push({ id: sheet.id, name: sheet.name, cells: snapshot });
+    if (i >= 0) {
+      wb.sheets[i] = {
+        ...wb.sheets[i],
+        subscriptDerivatives: sheet.subscriptDerivatives,
+        cells: snapshot,
+      };
+    } else {
+      wb.sheets.push({ ...sheet, cells: snapshot });
+    }
   });
 }
 

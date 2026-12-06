@@ -13771,6 +13771,20 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
     LatexCmds.gradient = function () {
         return new GradientAlias('\\nabla ', h('span', {}, [h.entityText('&nabla;')]), '\u2207', 'gradient');
     };
+    // Override TeX's macro assignment with the worksheet assumption marker.
+    var LetAlias = /** @class */ (function (_super) {
+        __extends(LetAlias, _super);
+        function LetAlias() {
+            return _super !== null && _super.apply(this, arguments) || this;
+        }
+        LetAlias.prototype.createLeftOf = function (cursor) {
+            cursor.parent.writeLatex(cursor, '\\text{let}\\ ');
+        };
+        return LetAlias;
+    }(MQSymbol));
+    LatexCmds.let = function () {
+        return new LetAlias('\\text{let}', h('span', { class: 'mq-text-mode' }, [h.text('let')]), 'let', 'let');
+    };
     //======================================================================
     //  \plot \u2014 insertion alias for \text{plot}
     //======================================================================

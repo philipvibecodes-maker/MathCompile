@@ -50,10 +50,12 @@ export interface PyRegistry {
   sources: { cell: number; code: string }[];
 }
 
-// Top-level-or-nested `def name(`, and `name = lambda` assignments —
-// both bind a callable in the shared namespace.
-const DEF_RE = /^[ \t]*(?:async[ \t]+)?def[ \t]+([A-Za-z_]\w*)[ \t]*\(/;
-const LAMBDA_RE = /^[ \t]*([A-Za-z_]\w*)[ \t]*=[ \t]*lambda[ \t]/;
+// Only top-level bindings enter the worksheet namespace. Unicode identifiers
+// are valid Python; nested/conditional defs are not guaranteed to execute and
+// therefore cannot be advertised to math compilation.
+const PY_IDENT = String.raw`[\p{ID_Start}_][\p{ID_Continue}]*`;
+const DEF_RE = new RegExp(`^(?:async[ \\t]+)?def[ \\t]+(${PY_IDENT})[ \\t]*\\(`, 'u');
+const LAMBDA_RE = new RegExp(`^(${PY_IDENT})[ \\t]*=[ \\t]*lambda[ \\t]`, 'u');
 // Annotation comment: `# @latex <latex>` / `# latex: <latex>` — on the
 // def line itself or on comment lines directly above it.
 const LATEX_NOTE_RE = /#\s*@?latex\b\s*:?\s*(\S.*)$/;
@@ -147,7 +149,67 @@ function scanSource(
     }
     return [{ latex, ceName }];
   };
-  for (const line of code.split('\n')) {
+  // Mask quoted contents before recognizing bindings. In particular, a
+  // triple-quoted string containing `def ghost(...):` is data, not a global
+  // function. Comments remain visible for # @latex annotations.
+  let triple: "'''" | '"""' | undefined;
+  const visibleLine = (raw: string): string => {
+    let out = '';
+    for (let i = 0; i < raw.length;) {
+      if (triple !== undefined) {
+        const end = raw.indexOf(triple, i);
+        if (end < 0) return out.padEnd(raw.length, ' ');
+        out += ' '.repeat(end + 3 - i);
+        i = end + 3;
+        triple = undefined;
+        continue;
+      }
+      if (raw[i] === '#') return out + raw.slice(i);
+      const three = raw.slice(i, i + 3);
+      if (three === "'''" || three === '"""') {
+        triple = three;
+        out += '   ';
+        i += 3;
+        continue;
+      }
+      if (raw[i] === "'" || raw[i] === '"') {
+        const quote = raw[i];
+        out += ' ';
+        i++;
+        while (i < raw.length) {
+          const c = raw[i];
+          out += ' ';
+          i++;
+          if (c === '\\\\' && i < raw.length) {
+            out += ' ';
+            i++;
+          } else if (c === quote) break;
+        }
+        continue;
+      }
+      out += raw[i++];
+    }
+    return out;
+  };
+  const logical: string[] = [];
+  let continued = '';
+  for (const raw of code.split('\n')) {
+    const visible = visibleLine(raw);
+    if (continued !== '') {
+      continued += visible.trimStart();
+    } else {
+      continued = visible;
+    }
+    if (continued.trimEnd().endsWith('\\')) {
+      continued = continued.trimEnd().slice(0, -1);
+      continue;
+    }
+    logical.push(continued);
+    continued = '';
+  }
+  if (continued !== '') logical.push(continued);
+
+  for (const line of logical) {
     const dm = DEF_RE.exec(line) ?? LAMBDA_RE.exec(line);
     if (dm) {
       const aliases = pending.flatMap((a) => resolveAlias(a.latex));

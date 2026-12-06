@@ -7,6 +7,7 @@ import {
   plotComponents,
   plotDomainBounds,
   type CalcWorksheetProgram,
+  type CellInput,
   type CompileOptions,
 } from '../compile/codegen';
 import {
@@ -24,6 +25,7 @@ export interface CalcRowOk {
   ok: true;
   latex?: string;
   text?: string;
+  stdout?: string;
   approx?: string;
   /** A `\text{plot}` statement's sampled payload — the row renders an
    * interactive figure instead of a math result. */
@@ -31,13 +33,14 @@ export interface CalcRowOk {
   /** The literal program a plot row ran — the generating-code block
    * shows it in place of the opaque `_mc_plot` statement. */
   code?: string;
-  /** Marker row for an exec-only statement (defs-only python source) —
+  /** Marker row for an exec-only statement that produced no output —
    * keeps rows aligned with statementLines; filtered before display. */
   silent?: boolean;
 }
 export interface CalcRowErr {
   ok: false;
   error: string;
+  stdout?: string;
   /** 'error' (default) for a failed statement; 'note' for compiler
    * advisories that didn't stop anything — the row's issue panel styles
    * them like the python target's overlay does. */
@@ -50,13 +53,9 @@ export type CalcRow = CalcRowOk | CalcRowErr;
 
 export interface CalcResult {
   rows: CalcRow[];
-  // The emitted program for the whole cell (prelude + statement code)
-  // — shown by the per-cell code block. displayCode is the same program
-  // with the `e = ...` display-plumbing capture lines inlined for
-  // expression statements (a definition's display just echoes the
-  // statement, so it never gets a capture line).
+  // The one emitted and executed program for the whole cell (prelude +
+  // statement code), shown verbatim by the generated-code block.
   code?: string;
-  displayCode?: string;
 }
 
 export type EngineStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -163,7 +162,7 @@ function ensureWorker(): Worker {
 // visible below), then the worker runs it. Cells the compiler already
 // rejects surface as error rows without a worker round-trip.
 export function evaluate(
-  cells: { latex: string; json?: MathJson }[],
+  cells: CellInput[],
   opts: CompileOptions = {},
 ): Promise<CalcResult> {
   let prog: ReturnType<typeof compileCellsForCalc>;
@@ -212,7 +211,7 @@ export function evaluate(
         // `code` replaces the opaque _mc_plot statement in the shown
         // program with the literal code that built the figure.
         const rowCode = r.map((row) => (row.ok ? row.code : undefined));
-        const { code, displayCode } = shownPrograms(prog, rowCode);
+        const { code } = shownPrograms(prog, rowCode);
         const merged = [
           ...r
             .map((row, i) => ({ row, line: last.statementLines[i] }))
@@ -228,7 +227,7 @@ export function evaluate(
           .map(({ row, line }) =>
             row.ok || line === undefined ? row : { ...row, line },
           );
-        resolve({ rows: merged, code, displayCode });
+        resolve({ rows: merged, code });
       },
       reject: (e) => {
         clearTimeout(timer);
@@ -268,6 +267,7 @@ export function evaluate(
           }),
           defs: c.defs,
           statements: c.statements,
+          mathOnly: c.statements.every((stmt) => !stmt.silent || stmt.declaration === true),
         })),
       },
     });
@@ -275,40 +275,26 @@ export function evaluate(
 }
 
 // The emitted program as one block — prelude, then each cell's decls
-// and statements in worksheet order (# cell markers only when more
-// than one cell contributed). The plumbing variant swaps expression
-// statements for their `e = ...` capture lines, mirroring the worker's
-// exec/eval split; a definition's display echoes the statement itself,
-// so its capture line is dropped even in the plumbing view.
+// and statements in worksheet order, with cell markers for a worksheet
+// prefix. Include the definitions needed to run the program on its own.
 export function shownPrograms(
   prog: CalcWorksheetProgram,
   rowCode?: (string | undefined)[],
 ): {
   code: string;
-  displayCode: string;
 } {
   const lastIdx = prog.cells.length - 1;
-  // Statement lines for one cell: the worker's literal code wins when
-  // a row supplies it (plot statements), else the emitted text. The
-  // display variant wraps expression statements in `e = ...` capture
-  // lines; a definition's display echoes the statement itself, so its
-  // capture line is dropped even in the plumbing view.
+  // Statement lines for one cell. Display capture is already explicit in
+  // each statement's executable code; there is no second hidden program.
   const stmtLines = (
     c: CalcWorksheetProgram['cells'][number],
     i: number,
-    display: boolean,
   ): string[] =>
     c.statements.flatMap((s, si) => {
       if (s.error !== undefined || s.code === '') return [];
       const over = i === lastIdx ? rowCode?.[si] : undefined;
       if (over !== undefined) return [over];
-      if (!display) return [s.code];
-      if (s.silent) return [s.code];
-      return s.display === undefined || s.defines
-        ? s.display === undefined
-          ? [`e = ${s.code}`]
-          : [s.code]
-        : [s.code, `e = ${s.display}`];
+      return [s.code];
     });
   const marker = (i: number) => (prog.cells.length > 1 ? [`# cell ${i + 1}`] : []);
   const code = [
@@ -316,18 +302,10 @@ export function shownPrograms(
     ...prog.cells.flatMap((c, i) => [
       ...marker(i),
       ...c.defs,
-      ...stmtLines(c, i, false),
+      ...stmtLines(c, i),
     ]),
   ].join('\n');
-  const displayCode = [
-    ...prog.prelude,
-    ...prog.cells.flatMap((c, i) => [
-      ...marker(i),
-      ...c.defs,
-      ...stmtLines(c, i, true),
-    ]),
-  ].join('\n');
-  return { code, displayCode };
+  return { code };
 }
 
 // Kicks the engine boot (~4s cold) before an expression is actually
@@ -350,6 +328,8 @@ const SKIP_HEADS = new Set([
   'call',
   'Apply',
   'Declare',
+  'Let',
+  'LetProperties',
   'Def',
   'IntegerRange',
   // \min_{x}/\max_{x} bound-extrema heads — CE can't evaluate them and
@@ -599,24 +579,19 @@ const evalStatement = (
   const repaired = repairBounds(stmt);
   if (repaired === null) return null;
   const h = headOf(repaired);
-  // `name = rhs` binds in this worksheet — evaluate the Assign so the
-  // name resolves in the rows below, and show `name = value` like the
-  // real engine's Eq display. Non-name lhs (x+1 = 2, (x,y) = …) falls
-  // through to plain evaluation.
-  if (
-    isArr(repaired) &&
-    (h === 'Assign' || h === 'Equal') &&
-    repaired.length === 3 &&
-    typeof repaired[1] === 'string'
-  ) {
-    const val = ce
-      .box(['Assign', repaired[1], addConstants(repaired[2], nextConst)] as never)
-      .evaluate()
-      .evaluate();
-    const valJson = val.json as MathJson;
-    if (hasError(valJson)) return null;
-    const latex = `${repaired[1]}=${resultLatex(ce, valJson)}`;
-    return latex === `${repaired[1]}=` ? null : { ok: true as const, latex };
+  // Membership depends on the assumptions and values in the SymPy worksheet.
+  if (h === 'Element' || h === 'NotElement') return null;
+  if (isArr(repaired) && h === 'Assign') {
+    // Bind scalar targets for later rows in the cell without echoing them.
+    if (typeof repaired[1] === 'string')
+      ce.box(['Assign', repaired[1], addConstants(repaired[2], nextConst)] as never)
+        .evaluate();
+    return null;
+  }
+  if (h === 'Function' || (h === 'call' && isArr(repaired) && repaired[1] === 'Colon')) {
+    const declaredFns = new Set<string>();
+    collectDeclared(repaired, new Set(), declaredFns);
+    if (declaredFns.size > 0) return null;
   }
   // A second evaluate() resolves integrals nested inside an outer one —
   // CE's first pass only evaluates the outermost sign.
@@ -816,12 +791,16 @@ function interimPlotRow(
   // A `\text{for}` domain's readable ends override each variable's
   // signature default — mirrored by the worker's _mc_rng.
   const domRanges = new Map<string, [number?, number?]>();
-  if (domain !== undefined)
-    for (const { v, lo, hi } of plotDomainBounds(domain))
+  if (domain !== undefined) {
+    for (const { v, lo, hi } of plotDomainBounds(domain, (name) => vars.includes(name))) {
+      if ([lo, hi].some((end) => end !== undefined && freeNames(end).some((name) => priorDeclared.has(name))))
+        return null;
       domRanges.set(v, [
         lo === undefined ? undefined : domainEnd(lo, ce),
         hi === undefined ? undefined : domainEnd(hi, ce),
       ]);
+    }
+  }
   const rng = (v: string, dflt: [number, number]): [number, number] => {
     const r = domRanges.get(v);
     if (!r) return dflt;
