@@ -74,16 +74,16 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
     );
   });
 
-  it('passes the solve var to clean_and_simplify so the row shows x = a1, a2, …', () => {
+  it('passes the equation and solve variable to the calculator runtime', () => {
     // The python target keeps the bare `sp.solve(…)` line; the calc
     // statement carries the solved-for name as a second arg.
     expect(calc('\\text{solve} x^2-5x+6=0, x').statements[0].code).toBe(
-      F('sp.solve(sp.Eq(x**2 - 5 * x + 6, 0), x), x'),
+      '_mc_display_value = _mc_solve(sp.Eq(x**2 - 5 * x + 6, 0), x)',
     );
     expect(
       calc('\\text{solve} x+y=3, x-y=1, x, y').statements[0].code,
     ).toBe(
-      F('sp.solve([sp.Eq(x + y, 3), sp.Eq(x - y, 1)], [x, y]), sp.Tuple(x, y)'),
+      '_mc_display_value = _mc_solve([sp.Eq(x + y, 3), sp.Eq(x - y, 1)], sp.Tuple(x, y))',
     );
     expect(
       calc('\\text{solve} x^2=1 \\text{ for } x>0').statements[0].code,
@@ -92,7 +92,7 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
     );
     // No var named — the lone free symbol still labels the answers.
     expect(calc('\\text{solve} x^2-5x+6=0').statements[0].code).toBe(
-      F('sp.solve(sp.Eq(x**2 - 5 * x + 6, 0)), x'),
+      '_mc_display_value = _mc_solve(sp.Eq(x**2 - 5 * x + 6, 0), x, infer=True)',
     );
     // dsolve/pdesolve rows keep the plain pipeline — a `y(x) = …`
     // equation already reads as an answer.
