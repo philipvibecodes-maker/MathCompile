@@ -254,6 +254,7 @@ export function compileCellsForCalc(
       const { ir, issues } = normalizeIR(cell.json, scope.decls.declaredFns, {
         ...opts,
         pyFns: pyNames,
+        isBoundValue: (name) => scope.isValueBound(name),
       });
       // Registry notes on this cell (its own python defs) surface here.
       issues.push(

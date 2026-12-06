@@ -60,10 +60,11 @@ const SUB_DERIV_RE = /^([A-Za-z]+)_([a-zA-Z]{1,3})$/;
 const collectDepEvidence = (
   n: MathJson,
   acc: Map<string, DepEvidence>,
+  subDerivative: (name: string) => RegExpExecArray | null,
 ): void => {
   if (!isArray(n)) {
     if (isSymbolString(n)) {
-      const m = SUB_DERIV_RE.exec(n);
+      const m = subDerivative(n);
       if (m) {
         const e = depEvidenceFor(acc, m[1]);
         for (const c of m[2]) if (!e.subs.includes(c)) e.subs.push(c);
@@ -92,7 +93,7 @@ const collectDepEvidence = (
     for (const v of n.slice(2))
       if (isString(v) && !e.vars.includes(v)) e.vars.push(v);
   }
-  for (const c of n.slice(1)) collectDepEvidence(c, acc);
+  for (const c of n.slice(1)) collectDepEvidence(c, acc, subDerivative);
 };
 
 // Rewrite prime and subscript derivative notation for dependent
@@ -102,10 +103,11 @@ const rewriteDepNotation = (
   n: MathJson,
   ivars: (name: string) => string[] | undefined,
   issue: NormalizeCtx['issue'],
+  subDerivative: (name: string) => RegExpExecArray | null,
 ): MathJson => {
   if (!isArray(n)) {
     if (isSymbolString(n)) {
-      const m = SUB_DERIV_RE.exec(n);
+      const m = subDerivative(n);
       if (!m) return n;
       const vs = ivars(m[1]);
       if (vs === undefined) return n;
@@ -136,7 +138,7 @@ const rewriteDepNotation = (
   }
   return [
     n[0],
-    ...n.slice(1).map((c) => rewriteDepNotation(c, ivars, issue)),
+    ...n.slice(1).map((c) => rewriteDepNotation(c, ivars, issue, subDerivative)),
   ] as MathJson;
 };
 
@@ -179,7 +181,7 @@ const icShapeOf = (
 export function solveMarkedStatement(
   kind: string,
   body: MathJson | undefined,
-  ctx: Pick<NormalizeCtx, 'norm' | 'issue'>,
+  ctx: Pick<NormalizeCtx, 'norm' | 'issue' | 'isBoundValue'>,
 ): MathJson {
   // `\text{solve} eq \text{ for } cond` arrives as Comprehension(eq, cond)
   // — the cond supplies the domain (`x \in S`, `x > 0`) or the variable.
@@ -212,7 +214,9 @@ export function solveMarkedStatement(
   // sighting so `f(pt)=…` reads as an initial condition only when `f`
   // is one of the unknowns.
   const evidence = new Map<string, DepEvidence>();
-  for (const it of items) collectDepEvidence(it, evidence);
+  const subDerivative = (name: string) =>
+    ctx.isBoundValue(name) ? null : SUB_DERIV_RE.exec(name);
+  for (const it of items) collectDepEvidence(it, evidence, subDerivative);
   const specNames = new Set<string>();
   const specVars = new Map<string, string[]>();
   for (const it of items) {
@@ -262,7 +266,7 @@ export function solveMarkedStatement(
   if (domain !== undefined)
     ctx.issue('note', `a \\text{for} domain only reads on \\text{solve} — ignored here`);
   const rewritten = eqs.map((e) =>
-    rewriteDepNotation(e, ivars, ctx.issue),
+    rewriteDepNotation(e, ivars, ctx.issue, subDerivative),
   );
   const eqsN =
     rewritten.length === 1

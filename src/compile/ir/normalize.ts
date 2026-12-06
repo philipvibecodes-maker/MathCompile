@@ -1122,6 +1122,7 @@ export function normalizeIR(
   // declaration hasn't been scanned yet. A worksheet compile passes the
   // accumulating set so names declared by earlier cells apply here.
   declaredFns ??= new Set<string>();
+  const assigned = new Set<string>();
 
   const normalize = (
     node: MathJson,
@@ -1307,6 +1308,7 @@ export function normalizeIR(
 
     const ctx: NormalizeCtx = {
       declaredFns,
+      isBoundValue: (name) => assigned.has(name) || opts.isBoundValue?.(name) === true,
       pyFns: opts.pyFns ?? NO_NAMES,
       pairTuple: opts.pairTuple ?? 'interval',
       atStatement,
@@ -1319,7 +1321,10 @@ export function normalizeIR(
     for (const rule of NORMALIZE_RULES) {
       if (!rule.when(h, node, ctx)) continue;
       const out = rule.rewrite(node, ctx);
-      if (out !== DECLINE) return out;
+      if (out !== DECLINE) {
+        if (atStatement) recordAssignment(out);
+        return out;
+      }
     }
 
     if (!KNOWN_HEADS.has(h)) {
@@ -1339,9 +1344,19 @@ export function normalizeIR(
       return powerNode(normalize(node[1], false), normalize(node[2], false));
     if (isNegateNode(node))
       return negateNode(normalize(node[1], false));
-    return [h, ...node.slice(1).map((n) => normalize(n, false))];
+    const out: MathJson = [h, ...node.slice(1).map((n) => normalize(n, false))];
+    if (atStatement) recordAssignment(out);
+    return out;
   };
 
+
+  const recordAssignment = (node: MathJson) => {
+    if (!isArray(node) || head(node) !== 'Assign') return;
+    const target = node[1];
+    if (isSymbolString(target)) assigned.add(target);
+    else if (isArray(target) && head(target) === 'List')
+      for (const name of target.slice(1)) if (isSymbolString(name)) assigned.add(name);
+  };
 
   const ir = normalize(json, true);
   return { ok: !issues.some((i) => i.severity === 'error'), ir, issues };
