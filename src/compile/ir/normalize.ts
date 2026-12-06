@@ -1078,6 +1078,12 @@ export const NORMALIZE_RULES: NormalizeRule[] = [
       ctx.norm(node[1], ctx.atStatement, ctx.allowNothing),
   },
   {
+    name: 'dagger-superscript',
+    why: 'the parser can emit Superdagger directly for an editor-serialized dagger',
+    when: (h, node) => h === 'Superdagger' && node.length === 2,
+    rewrite: (node, ctx) => ['ConjugateTranspose', ctx.norm(node[1])],
+  },
+  {
     name: 'unit-power',
     // M^{\mathrm{T}} / M^{\mathrm{H}}: CE wraps the superscript text as
     // a `__unit__` node — read it as transpose / adjoint rather than an

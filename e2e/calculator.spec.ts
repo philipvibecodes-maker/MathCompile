@@ -315,7 +315,7 @@ test('a short answer and an error reserve the same output height', async () => {
   await expect(output.locator('.calc-rows')).not.toHaveClass(/pending/);
   const answerHeight = await height();
 
-  await enter('\\int I_2 dx');
+  await enter('I_2+I_3');
   await expect(output.locator('.issue-error')).toBeVisible();
   expect(await height()).toBe(answerHeight);
 
