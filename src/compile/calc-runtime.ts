@@ -184,8 +184,8 @@ export const CALC_RUNTIME_PY = `def clean_and_simplify(val, ans_var=None, layout
 def _mc_solve(equations, var=None, infer=False):
     # solve([]) and solve(False) both return [], which loses the distinction
     # between no constraints and an inconsistent system.
-    equations = equations if isinstance(equations, list) else [equations]
-    constraints = [sp.simplify(eq) for eq in equations]
+    items = equations if isinstance(equations, list) else [equations]
+    constraints = [sp.simplify(eq) for eq in items]
     if any(eq is sp.false for eq in constraints):
         return clean_and_simplify(sp.S.EmptySet, var)
     if all(eq is sp.true or eq == 0 for eq in constraints):
