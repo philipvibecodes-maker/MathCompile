@@ -1,5 +1,5 @@
 import type { MathJson } from '../ir';
-import { isDefNode } from '../ir/normalized';
+import { callableParameters, isDefNode } from '../ir/normalized';
 import type { Scope } from './scope';
 import type { StatementOut } from './types';
 import { isArr, isStr, isHead, headOf } from './nodes';
@@ -140,8 +140,8 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
       (isHead(node[2][1], 'List') ||
         isHead(node[2][1], 'Tuple') ||
         emitter.matrixValued(node[2][1], true));
-    if (isStr(node[1]) && isHead(node[2], 'Function'))
-      emitter.scope.declareFn(node[1]);
+    const callable = callableParameters(source);
+    if (callable !== undefined) emitter.scope.declareFn(name);
     // Matrix-valued by shape, not by emitted text — `I_2` emits
     // `sp.eye(2)`, `B = A^T` emits `Transpose`, and Eq(Symbol, <matrix>)
     // collapses to literal False without evaluate=False. `\nabla` always
@@ -169,9 +169,9 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
     // bindAssigned so the record isn't cleared, and kept out of `fnArgs`
     // (which carries observed call-site args that merge across sites).
     // A later `\D f`/`\nabla f` applies f at its own arity.
-    if (isStr(node[1]) && isHead(node[2], 'Function')) {
-      emitter.scope.emit.lambdaParams.set(node[1], node[2].slice(2));
-      if (lambdaMatrixFn) emitter.scope.emit.matrixFns.add(node[1]);
+    if (callable !== undefined) {
+      emitter.scope.emit.lambdaParams.set(name, callable);
+      if (lambdaMatrixFn) emitter.scope.emit.matrixFns.add(name);
     }
     if (emitter.scope.errorCount > before) return { lines: [] };
     emitter.scope.commitDefinitions([name]);

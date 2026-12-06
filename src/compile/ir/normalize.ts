@@ -8,7 +8,7 @@ import {
   isDiffMark,
   tdQuotient,
 } from './differentials';
-import { addNode, callNode, isNegateNode, isPowerNode, negateNode, powerNode } from './normalized';
+import { addNode, callableParameters, callNode, isNegateNode, isPowerNode, negateNode, powerNode } from './normalized';
 import {
   delimiterArgs,
   flattenSubscript,
@@ -500,7 +500,7 @@ export const NORMALIZE_RULES: NormalizeRule[] = [
           firstNorm = ctx.norm(fn);
           const fnHead = head(firstNorm);
           if (
-            fnHead === 'Function' ||
+            callableParameters(firstNorm) !== undefined ||
             fnHead === 'Derivative' ||
             fnHead === 'InverseFunction'
           )
@@ -1191,7 +1191,8 @@ export function normalizeIR(
         .slice(1)
         .filter((c) => !(isArray(c) && head(c) === 'HorizontalSpacing')),
     ];
-    if (node.length === 1) return 'Nothing';
+    if (node.length === 1 && h !== 'List' && h !== 'Set' && h !== 'Tuple' &&
+        KNOWN_HEADS.has(h)) return 'Nothing';
 
     if (h === 'Error') {
       pushIssue('error', describeError(node));
@@ -1353,7 +1354,10 @@ export function normalizeIR(
   const recordAssignment = (node: MathJson) => {
     if (!isArray(node) || head(node) !== 'Assign') return;
     const target = node[1];
-    if (isSymbolString(target)) assigned.add(target);
+    if (isSymbolString(target)) {
+      assigned.add(target);
+      if (callableParameters(node[2]) !== undefined) declaredFns.add(target);
+    }
     else if (isArray(target) && head(target) === 'List')
       for (const name of target.slice(1)) if (isSymbolString(name)) assigned.add(name);
   };

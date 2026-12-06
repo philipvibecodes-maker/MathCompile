@@ -1,3 +1,4 @@
+import { callableParameters } from '../ir/normalized';
 import { CONSTANTS, INVERSE_FUNCS } from '../notation';
 import type { MathJson } from '../ir';
 import type { Emission, ExpressionEmitter } from './expression-types';
@@ -134,7 +135,7 @@ export function emitFunction(
           });
           return [text, PREC_ATOM];
         }
-        if (isHead(callee, 'Function')) {
+        if (callableParameters(callee) !== undefined) {
           // `(x \mapsto x^2)(3)` — a lambda callee is a real call, not
           // juxtaposed factors (the generic multiply path below would
           // emit `(lambda ...) * 3`, a TypeError at exec).

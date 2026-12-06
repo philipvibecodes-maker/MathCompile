@@ -10,6 +10,7 @@ interface PlotEmitter {
   scope: {
     qualified: boolean;
     ident(name: string): string;
+    withLambdaBound<T>(names: string[], fn: () => T): T;
     decls: { declaredFns: ReadonlySet<string> };
     emit: { fnArgs: ReadonlyMap<string, MathJson[]> };
     flag(severity: Issue['severity'], message: string): void;
@@ -178,7 +179,10 @@ export function emitPlotPython(
   domain?: Map<string, { lo?: string; hi?: string }>,
 ): StatementOut {
   const sp = emitter.scope.qualified ? 'sp.' : '';
-  const vars = [...new Set(freeNames(expr))].sort();
+  const lambda = isHead(expr, 'Function') ? expr : undefined;
+  const body = lambda?.[1] ?? expr;
+  const params = lambda?.slice(2).filter(isStr);
+  const vars = [...new Set(freeNames(body))].sort();
   const applied =
     isStr(expr) && emitter.scope.decls.declaredFns.has(expr)
       ? emitter.scope.emit.fnArgs.get(expr)?.filter(isStr)
@@ -188,8 +192,8 @@ export function emitPlotPython(
   const comps =
     applied !== undefined && applied.length > 0
       ? [expr]
-      : (plotComponents(expr) ?? []);
-  const callVars = applied !== undefined && applied.length > 0 ? applied : vars;
+      : (plotComponents(body) ?? []);
+  const callVars = params ?? (applied !== undefined && applied.length > 0 ? applied : vars);
   const emitComp = emitPlotComp(emitter, callVars);
   // A `\text{for}` domain bound overrides that end of the variable's
   // range; a bound naming a variable outside the signature is dead.
@@ -200,12 +204,10 @@ export function emitPlotPython(
           'note',
           `plot: '${k}' isn't a variable of the plotted expression — its bound is ignored`,
         );
-  const rng = (v: string, lo: number, hi: number) => {
+  const rng = (v: string, symbol: string, lo: number, hi: number) => {
     const r = domain?.get(v);
-    return `(${emitter.scope.ident(v)}, ${r?.lo ?? lo}, ${r?.hi ?? hi})`;
+    return `(${symbol}, ${r?.lo ?? lo}, ${r?.hi ?? hi})`;
   };
-  const R1 = (v: string) => rng(v, -10, 10);
-  const R2 = (v: string) => rng(v, -3, 3);
   const d = callVars.length;
   const c = comps.length;
   const unplottable = (why: string): StatementOut => {
@@ -215,7 +217,7 @@ export function emitPlotPython(
     );
     return { lines: [`# plot(${emitted}) — ${why}`] };
   };
-  if (isHead(expr, 'Interval'))
+  if (isHead(body, 'Interval'))
     return unplottable(
       'an interval is a set, not a curve — write components as a column vector (e.g. \\begin{pmatrix})',
     );
@@ -225,7 +227,16 @@ export function emitPlotPython(
     return unplottable(`a function of ${d} variables can't be plotted`);
   if (c > 3)
     return unplottable(`${c} output components is too many to plot`);
-  const [e0, e1, e2] = comps.map(emitComp);
+  const emitSignature = () => ({
+    components: comps.map(emitComp),
+    symbols: callVars.map((v) => params === undefined ? emitter.scope.ident(v) : emitter.emit(v)),
+  });
+  const { components, symbols } = params === undefined
+    ? emitSignature()
+    : emitter.scope.withLambdaBound(params, emitSignature);
+  const [e0, e1, e2] = components;
+  const R1 = (v: string) => rng(v, symbols[callVars.indexOf(v)], -10, 10);
+  const R2 = (v: string) => rng(v, symbols[callVars.indexOf(v)], -3, 3);
   const [w0, w1] = callVars;
   if (d === 1 && c === 1)
     return { lines: [`${sp}plot(${e0}, ${R1(w0)})`], plot: true };
@@ -255,11 +266,11 @@ export function emitPlotPython(
   // plotting call; the image-of-grid view has no SymPy equivalent, so
   // its program rides along as comments under it (the calculator
   // target renders both interactively behind the figure's mode menu).
-  const field = emitPlotFieldPython(expr, comps, callVars, emitter, [
+  const field = emitPlotFieldPython(components, [
     R2(w0),
     R2(w1),
   ]);
-  const image = emitPlotImagePython(expr, comps, callVars, emitter, [
+  const image = emitPlotImagePython(components, symbols, sp, [
     domain?.get(w0)?.lo ?? '-3',
     domain?.get(w0)?.hi ?? '3',
     domain?.get(w1)?.lo ?? '-3',
@@ -291,14 +302,10 @@ const emitPlotComp =
 // so the import line rides ahead of the call rather than relying on a
 // `sp.` prefix; in import-* mode the bare name is already the right one.
 function emitPlotFieldPython(
-  _expr: MathJson,
-  comps: MathJson[],
-  callVars: string[],
-  emitter: PlotEmitter,
+  components: string[],
   rngs: [string, string],
 ): StatementOut {
-  const emitComp = emitPlotComp(emitter, callVars);
-  const [e0, e1] = comps.map(emitComp);
+  const [e0, e1] = components;
   return {
     lines: [
       'from sympy.plotting import plot_vector_field',
@@ -315,15 +322,13 @@ function emitPlotFieldPython(
 // documenting the second view the calculator's mode menu offers. Not
 // executed by our pipeline, so `plot` stays unset.
 function emitPlotImagePython(
-  _expr: MathJson,
-  comps: MathJson[],
-  callVars: string[],
-  emitter: PlotEmitter,
+  components: string[],
+  symbols: string[],
+  sp: string,
   dom: [string, string, string, string] = ['-3', '3', '-3', '3'],
 ): StatementOut {
-  const sp = emitter.scope.qualified ? 'sp.' : '';
-  const [v0, v1] = callVars.map((v) => emitter.scope.ident(v));
-  const [e0, e1] = comps.map(emitPlotComp(emitter, callVars));
+  const [v0, v1] = symbols;
+  const [e0, e1] = components;
   const [x0, x1, y0, y1] = dom;
   return {
     lines: [
