@@ -1010,11 +1010,11 @@ export class Emitter {
         }
         // Add emits x + y - z, folding Negate children and negative
         // literals into subtraction for readable output.
-        const parts = args.map((a) => {
+        const parts = args.map((a, i) => {
           const neg = this.isNegated(a);
           const body = neg
             ? isHead(a, 'Negate')
-              ? this.emit(a[1], PREC_ADD)
+              ? this.emit(a[1], i === 0 ? PREC_UNARY : PREC_ADD + 1)
               : numText(a).slice(1)
             : this.emit(a, PREC_ADD);
           return { neg, body };
@@ -1036,7 +1036,7 @@ export class Emitter {
         return [`-${this.emit(args[0], PREC_UNARY)}`, PREC_UNARY];
       case 'Subtract': // defensive — normalization removes this
         return [
-          `${this.emit(args[0], PREC_ADD)} - ${this.emit(args[1], PREC_ADD)}`,
+          `${this.emit(args[0], PREC_ADD)} - ${this.emit(args[1], PREC_ADD + 1)}`,
           PREC_ADD,
         ];
       case 'Multiply': {

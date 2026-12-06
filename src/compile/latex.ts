@@ -60,10 +60,14 @@ function rewriteOverUnder(s: string): string {
     // Fill an empty bound on the body first — \lim serializes as
     // \lim_{ } now, and \lim_{ }_{x\to0} is an unparseable double bound.
     const emptyBound = m[1] === 'under' ? '_{ }' : '^{ }';
-    const bound = m[1] === 'under' ? `_{${a[0]}}` : `^{${a[0]}}`;
-    out += b[0].includes(emptyBound)
-      ? b[0].replace(emptyBound, bound)
-      : `${b[0]}${bound}`;
+    const annotation = rewriteOverUnder(a[0]);
+    const script = `${m[1] === 'under' ? '_' : '^'}{${annotation}}`;
+    const body = rewriteOverUnder(b[0]);
+    out += body.includes(emptyBound)
+      ? body.replace(emptyBound, () => script)
+      : /^[a-zA-Z0-9]$|^\\[a-zA-Z]+$/.test(body.trim())
+        ? `${body}${script}`
+        : `\\left(${body}\\right)${script}`;
     rest = rest.slice(b[1]);
   }
   return out + rest;
@@ -75,17 +79,29 @@ const stripBigDelims = (s: string): string => s.replace(BIG_DELIM, '');
 function rewriteEvalBar(s: string): string {
   // Bare pipes only: skip \| escapes and pipes that are the delimiter
   // argument of a command (\right|, \left|, \middle|, \vert| …).
-  const pipes = [...s.matchAll(/\|/g)].filter((m) => {
-    const before = s.slice(0, m.index);
-    if (before.endsWith('\\')) return false;
-    if (/\\[a-zA-Z]+$/.test(before)) return false;
-    return true;
-  });
-  if (pipes.length !== 1) return s;
-  const i = pipes[0].index;
-  const rest = s.slice(i + 1);
-  if (!/^\s*[_^]\{/.test(rest)) return s;
-  return `\\left.${s.slice(0, i)}\\right|${rest}`;
+  const scopes = [{ start: 0, pipes: [] as number[] }];
+  const edits: [number, number, string][] = [];
+  const finish = (scope: (typeof scopes)[number]) => {
+    if (scope.pipes.length !== 1) return;
+    const [pipe] = scope.pipes;
+    if (!/^\s*[_^]\{/.test(s.slice(pipe + 1))) return;
+    edits.push([scope.start, 0, '\\left.'], [pipe, 1, '\\right|']);
+  };
+  for (const match of s.matchAll(/\\[a-zA-Z]+\s*\|?|\\[^a-zA-Z]|[{}&|]/g)) {
+    const token = match[0];
+    const scope = scopes[scopes.length - 1];
+    if (token === '{') scopes.push({ start: match.index + 1, pipes: [] });
+    else if (token === '}' && scopes.length > 1) finish(scopes.pop()!);
+    else if (token === '&' || token === '\\\\') {
+      finish(scope);
+      scope.start = match.index + token.length;
+      scope.pipes = [];
+    } else if (token === '|') scope.pipes.push(match.index);
+  }
+  finish(scopes[0]);
+  for (const [at, length, insert] of edits.sort(([a], [b]) => b - a))
+    s = s.slice(0, at) + insert + s.slice(at + length);
+  return s;
 }
 
 // The (?![a-zA-Z]) guard keeps longer command names like \antidx
@@ -163,6 +179,9 @@ export const LATEX_RULES: LatexRule[] = [
     tests: [
       ["f'|_{x=a}", "\\left.f'\\right|_{x=a}"],
       ['x|_{1}^{2}', '\\left.x\\right|_{1}^{2}'],
+      ['\\frac{x|_{x=1}}{2}', '\\frac{\\left.x\\right|_{x=1}}{2}'],
+      ['x\\\\y|_{y=1}', 'x\\\\\\left.y\\right|_{y=1}'],
+      ['x&y|_{y=1}', 'x&\\left.y\\right|_{y=1}'],
       ['a|b', 'a|b'],
       ['a\\mid b', 'a\\mid b'],
     ],
