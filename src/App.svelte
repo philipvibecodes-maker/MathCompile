@@ -204,7 +204,6 @@
   $effect(() =>
     savePrefs({
       smartMode: appStore.smartMode,
-      target: appStore.target,
       guideOpen: appStore.guideOpen,
       pinnedHelp: appStore.pinnedHelp,
       hiddenHelp: appStore.hiddenHelp,

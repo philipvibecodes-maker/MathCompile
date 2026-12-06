@@ -325,6 +325,8 @@ and empty blocks serialize as `{ }`.
 
 ## Testing notes
 
+- Lower the priority of all Playwright runs with `nice -n 10`, including
+  targeted specs (for example, `nice -n 10 npx playwright test e2e/output.spec.ts`).
 - While iterating, run the e2e spec(s) covering the area you changed —
   `npx playwright test e2e/<area>.spec.ts` reuses or starts the dev
   server on :5573. `@smoke` is a sanity floor, not coverage of your

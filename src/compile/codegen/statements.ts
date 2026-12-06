@@ -9,8 +9,8 @@ import { emitPlotPython, plotDomainBounds } from './plotting';
 interface StatementEmitter {
   scope: Scope;
   emit(node: MathJson | undefined, minPrec?: number): string;
-  refineMembership(node: MathJson): string | undefined;
-  assumingWrap(node: MathJson): string | null;
+  emitAssumption(node: MathJson): StatementOut;
+  emitSymbolProperties(name: MathJson, properties: MathJson): StatementOut;
   isSympyScalar(node: MathJson | undefined): boolean;
   matrixValued(node: MathJson | undefined, minted?: boolean): boolean;
   isSetish(node: MathJson | undefined): boolean;
@@ -42,14 +42,6 @@ function emitExprStatement(node: MathJson, emitter: StatementEmitter): Statement
   const before = emitter.scope.errorCount;
   const line = emitter.emit(node);
   if (emitter.scope.errorCount !== before) return { lines: [] };
-  // Compound memberships (`x \in (a,b]`) emit inside `with assuming(...)`
-  // so Contains sees the member's implied domain; the membership itself
-  // stays the row's display expression.
-  const update = emitter.refineMembership(node);
-  const prefix = update === undefined ? [] : [update];
-  const wrap = emitter.assumingWrap(node);
-  if (wrap) return { lines: [...prefix, wrap, `    ${line}`], display: line };
-  if (update !== undefined) return { lines: [update, line], display: line };
   // Structured results (a basis, eigen-triples) eval through the
   // runtime's layout markers on the calculator path — the python
   // target keeps the plain SymPy call.
@@ -78,7 +70,7 @@ function assignDisplay(
 // Python cells are intentionally opaque to the TypeScript compiler. Enforce
 // the same immutable binding rule at the one place that knows their actual
 // namespace: the visible generated Python program.
-const immutableGuard = (pairs: readonly (readonly [string, string])[]): string => {
+export const immutableGuard = (pairs: readonly (readonly [string, string])[]): string => {
   const present = pairs
     .map(([, ident]) => `${JSON.stringify(ident)} in globals()`)
     .join(' or ');
@@ -91,7 +83,7 @@ const guardedBinding = (
   pairs: readonly (readonly [string, string])[],
   lines: string[],
 ): string[] =>
-  emitter.scope.sharedRuntime
+  emitter.scope.hasPythonCells
     ? [immutableGuard(pairs), ...lines]
     : lines;
 
@@ -99,6 +91,8 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
   const sp = emitter.scope.qualified ? 'sp.' : '';
   if (!isArr(node)) return emitExprStatement(node, emitter);
   const h = headOf(node);
+  if (h === 'Let') return emitter.emitAssumption(node[1]);
+  if (h === 'LetProperties') return emitter.emitSymbolProperties(node[1], node[2]);
   if (h === 'Assign') {
     // RHS emits first so `x = x + 1` collects x as a symbol; the Assign
     // then marks `x` bound for later statements/cells.

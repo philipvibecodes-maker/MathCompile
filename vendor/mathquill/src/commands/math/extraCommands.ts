@@ -1455,6 +1455,20 @@ LatexCmds.gradient = () =>
     'gradient'
   );
 
+// Override TeX's macro assignment with the worksheet assumption marker.
+class LetAlias extends MQSymbol {
+  createLeftOf(cursor: Cursor) {
+    cursor.parent.writeLatex(cursor, '\\text{let}\\ ');
+  }
+}
+LatexCmds.let = () =>
+  new LetAlias(
+    '\\text{let}',
+    h('span', { class: 'mq-text-mode' }, [h.text('let')]) as HTMLElement,
+    'let',
+    'let'
+  );
+
 //======================================================================
 //  \plot — insertion alias for \text{plot}
 //======================================================================

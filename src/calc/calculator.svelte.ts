@@ -7,6 +7,7 @@ import {
   plotComponents,
   plotDomainBounds,
   type CalcWorksheetProgram,
+  type CellInput,
   type CompileOptions,
 } from '../compile/codegen';
 import {
@@ -161,7 +162,7 @@ function ensureWorker(): Worker {
 // visible below), then the worker runs it. Cells the compiler already
 // rejects surface as error rows without a worker round-trip.
 export function evaluate(
-  cells: { latex: string; json?: MathJson }[],
+  cells: CellInput[],
   opts: CompileOptions = {},
 ): Promise<CalcResult> {
   let prog: ReturnType<typeof compileCellsForCalc>;
@@ -266,7 +267,7 @@ export function evaluate(
           }),
           defs: c.defs,
           statements: c.statements,
-          mathOnly: c.statements.every((stmt) => !stmt.silent),
+          mathOnly: c.statements.every((stmt) => !stmt.silent || stmt.declaration === true),
         })),
       },
     });
@@ -330,6 +331,8 @@ const SKIP_HEADS = new Set([
   'call',
   'Apply',
   'Declare',
+  'Let',
+  'LetProperties',
   'Def',
   'IntegerRange',
   // \min_{x}/\max_{x} bound-extrema heads — CE can't evaluate them and

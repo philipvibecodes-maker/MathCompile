@@ -184,26 +184,29 @@ test('python cells evaluate in the calculator — defs stay silent, notes surfac
   await expect(row.locator('.calc-code')).toContainText('return x + 2');
 });
 
-test('python values remain live for later math and cannot be overwritten', async () => {
+test('rejects math declarations that collide with live Python names', async () => {
   test.setTimeout(120_000);
   await addPythonCell(page);
-  await typePython(page, 'a = 2\nA = eye(2)\ni = 3\ne = 4\nb = 6');
+  await typePython(page, 'a = 2\nb = 6');
   await page.keyboard.press('Shift+Enter');
-  await cell(page, 1).evaluate((el) => {
-    (el as unknown as { value: string }).value =
-      '\\displaylines{a+1\\\\ \\det A\\\\ i+e\\\\ b=5}';
+  const field = cell(page, 1);
+  await field.evaluate((el) => {
+    (el as unknown as { value: string }).value = 'b=5';
   });
   await setTarget(page, 'calculator');
 
   const output = page.locator('.expr-row').nth(2);
-  const rows = output.locator('.calc-row');
-  await expect(rows).toHaveCount(4, { timeout: 90_000 });
-  await expect(rows.nth(0)).toContainText('3');
-  await expect(rows.nth(1)).toContainText('1');
-  await expect(rows.nth(2)).toContainText('7');
   await expect(output.locator('.calc-issues')).toContainText(
-    'math binding is immutable: b',
+    'math binding is immutable: b', { timeout: 90_000 },
   );
+  await field.evaluate((el) => {
+    (el as unknown as { value: string }).value = 'a+1';
+  });
+  await expect(output.locator('.calc-issues')).toContainText('math binding is immutable: a');
+
+  // Removing the Python binding lets the same math declaration succeed.
+  await pyInput(page).fill('b = 6');
+  await expect(output.locator('.calc-math .mq-root-block')).toHaveText('a+1');
 });
 
 test('Python stdout is replaced on edit and survives a subsequent error', async () => {
@@ -230,9 +233,11 @@ test('Python stdout is replaced on edit and survives a subsequent error', async 
 test('editing Python refreshes downstream math and marks its old result', async () => {
   test.setTimeout(120_000);
   await addPythonCell(page);
-  await typePython(page, 'a = 2');
+  await typePython(page, 'def relu(x): return x + 1');
   await page.keyboard.press('Shift+Enter');
-  await cell(page, 1).pressSequentially('a+1');
+  await cell(page, 1).evaluate((el) => {
+    (el as unknown as { value: string }).value = String.raw`\mathrm{relu}(2)`;
+  });
   await setTarget(page, 'calculator');
 
   const output = page.locator('.expr-row').nth(2);
@@ -241,7 +246,7 @@ test('editing Python refreshes downstream math and marks its old result', async 
   await expect(output.locator('.calc-rows')).not.toHaveClass(/pending/, { timeout: 90_000 });
   await expect(result).toHaveText('3', { timeout: 90_000 });
 
-  await pyInput(page).fill('a = 5');
+  await pyInput(page).fill('def relu(x): return x + 4');
   await expect(updating).toBeVisible();
   await expect(result).toHaveText('3');
   await expect(result).toHaveText('6');
@@ -253,12 +258,12 @@ test('displaying a math function definition does not execute its body', async ()
   await addPythonCell(page);
   await typePython(
     page,
-    'c = 0\ndef helper(x):\n    global c\n    c += 1\n    return x + 1',
+    'c = 0\ndef helper(x):\n    global c\n    c += 1\n    return x + 1\ndef count(ignored):\n    return c',
   );
   await page.keyboard.press('Shift+Enter');
   await cell(page, 1).evaluate((el) => {
     (el as unknown as { value: string }).value =
-      '\\displaylines{\\text{def} f(x)=\\mathrm{helper}(x)\\\\ c\\\\ f(2)\\\\ c}';
+      '\\displaylines{\\text{def} f(x)=\\mathrm{helper}(x)\\\\ \\mathrm{count}(0)\\\\ f(2)\\\\ \\mathrm{count}(0)}';
   });
   await setTarget(page, 'calculator');
 

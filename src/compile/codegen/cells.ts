@@ -4,7 +4,7 @@ import { Emitter } from './emitter';
 import { UNPARSEABLE_MSG } from './heads';
 import { headOf, isArr, isHead, isStr } from './nodes';
 import { Scope } from './scope';
-import { emitStatement } from './statements';
+import { emitStatement, immutableGuard } from './statements';
 import type { CalcCellProgram, StatementOut } from './types';
 
 interface CellBody {
@@ -18,6 +18,7 @@ interface CellBody {
   parts: {
     stmt: MathJson;
     out: StatementOut;
+    dummyDefs: string[];
     errs: Issue[];
     emitted: Issue[];
     line: number;
@@ -35,7 +36,6 @@ function cellBody(ir: MathJson, scope: Scope): CellBody {
   const emitter = new Emitter(scope);
   const sp = scope.qualified ? 'sp.' : '';
   scope.needsPiecewise = false;
-  const previousOperators = scope.operatorSymbols.size;
   const preDefined = new Set(scope.decls.defined);
   // Reserve the cell's own names (and worksheet Assign/Def targets) so
   // constants of integration start at the first free capital.
@@ -76,10 +76,11 @@ function cellBody(ir: MathJson, scope: Scope): CellBody {
   const parts = nodes.map(({ stmt, line }) => {
     const issuesAt = scope.issues.length;
     const errorsAt = scope.errorCount;
+    const previousOperators = scope.operatorSymbols.length;
     scope.beginStatement();
     const out = emitStatement(stmt, emitter);
     if (out.silent) scope.hasPython = true;
-    scope.finishStatement(out.lines.length > 0 && scope.errorCount === errorsAt);
+    scope.finishStatement((out.lines.length > 0 || out.declaration === true) && scope.errorCount === errorsAt);
     // Every issue raised while emitting this statement — notes included,
     // so unbound issues can anchor at the line that produced them.
     const emitted = scope.issues.slice(issuesAt);
@@ -89,7 +90,10 @@ function cellBody(ir: MathJson, scope: Scope): CellBody {
       out.lines.length === 0
         ? emitted.filter((i) => i.severity === 'error')
         : [];
-    return { stmt, out, errs, emitted, line };
+    const dummyDefs = out.lines.length === 0 ? [] : scope.operatorSymbols
+      .slice(previousOperators)
+      .map(([ident, name]) => `${ident} = ${sp}Dummy(${JSON.stringify(name)})`);
+    return { stmt, out, dummyDefs, errs, emitted, line };
   });
 
   // Names first needed in this cell (not already bound in earlier ones).
@@ -107,37 +111,31 @@ function cellBody(ir: MathJson, scope: Scope): CellBody {
   const newMats = [...scope.emit.matrices].filter(
     ([raw]) => !preDefined.has(raw),
   );
-  const newNames = new Set(
-    [...newSyms, ...newFns, ...newMats].map(([raw]) => raw),
-  );
+  const bindings = [...newSyms, ...newFns, ...newMats];
+  const newNames = new Set(bindings.map(([raw]) => raw));
   scope.markDefinedAll(newNames);
 
   const defs: string[] = [];
-  const sharedRuntime = scope.sharedRuntime;
-  // Reuse existing verbatim-Python bindings instead of overwriting them.
-  // The generated program is the authoritative namespace boundary:
-  // `setdefault` preserves an earlier scalar/matrix/set/function while still
-  // creating a SymPy name when the worksheet has not bound one.
+  // Check every new name before running any declaration in this cell.
+  if (scope.hasPythonCells)
+    for (const binding of bindings) defs.push(immutableGuard([binding]));
+  const initialAssumptions = (name: string) =>
+    emitter.initialAssumptions.get(name) ?? scope.kinds.assumptions.get(name);
   const simple = newSyms.filter(
     ([raw, ident]) =>
       raw === ident &&
-      !scope.kinds.assumptions.has(raw) &&
+      !initialAssumptions(raw)?.size &&
       !scope.kinds.matrixDims.has(raw) &&
       CE_DISPLAY_NAMES[raw] === undefined,
   );
   const fancy = newSyms.filter(
     ([raw, ident]) =>
       raw !== ident ||
-      scope.kinds.assumptions.has(raw) ||
+      initialAssumptions(raw)?.size ||
       scope.kinds.matrixDims.has(raw) ||
       CE_DISPLAY_NAMES[raw] !== undefined,
   );
-  if (sharedRuntime) {
-    for (const [raw, ident] of simple)
-      defs.push(
-        `${ident} = globals().setdefault(${JSON.stringify(ident)}, ${sp}Symbol(${JSON.stringify(raw)}))`,
-      );
-  } else if (simple.length === 1) {
+  if (simple.length === 1) {
     defs.push(`${simple[0][1]} = ${sp}Symbol(${JSON.stringify(simple[0][0])})`);
   } else if (simple.length > 1) {
     defs.push(
@@ -146,32 +144,16 @@ function cellBody(ir: MathJson, scope: Scope): CellBody {
   }
   for (const [raw, ident] of fancy) {
     const dim = scope.kinds.matrixDims.get(raw);
-    const kw = scope.kinds.assumptions.get(raw);
+    const kw = initialAssumptions(raw);
     if (dim)
-      defs.push(
-        sharedRuntime
-          ? `${ident} = globals().setdefault(${JSON.stringify(ident)}, ${sp}MatrixSymbol(${JSON.stringify(raw)}, ${dim[0]}, ${dim[1]}))`
-          : `${ident} = ${sp}MatrixSymbol(${JSON.stringify(raw)}, ${dim[0]}, ${dim[1]})`,
-      );
+      defs.push(`${ident} = ${sp}MatrixSymbol(${JSON.stringify(raw)}, ${dim[0]}, ${dim[1]})`);
     else
-      defs.push(
-        sharedRuntime
-          ? `${ident} = globals().setdefault(${JSON.stringify(ident)}, ${sp}Symbol(${JSON.stringify(CE_DISPLAY_NAMES[raw] ?? raw)}${kw?.size ? `, ${[...kw].join(', ')}` : ''}))`
-          : `${ident} = ${sp}Symbol(${JSON.stringify(CE_DISPLAY_NAMES[raw] ?? raw)}${kw?.size ? `, ${[...kw].join(', ')}` : ''})`,
-      );
+      defs.push(`${ident} = ${sp}Symbol(${JSON.stringify(CE_DISPLAY_NAMES[raw] ?? raw)}${kw?.size ? `, ${[...kw].join(', ')}` : ''})`);
   }
   for (const [raw, ident] of newFns)
-    defs.push(
-      sharedRuntime
-        ? `${ident} = globals().setdefault(${JSON.stringify(ident)}, ${sp}Function(${JSON.stringify(raw)}))`
-        : `${ident} = ${sp}Function(${JSON.stringify(raw)})`,
-    );
+    defs.push(`${ident} = ${sp}Function(${JSON.stringify(raw)})`);
   for (const [raw, ident] of newMats)
-    defs.push(
-      sharedRuntime
-        ? `${ident} = globals().setdefault(${JSON.stringify(ident)}, ${sp}MatrixSymbol(${JSON.stringify(raw)}, ${sp}Symbol("n", integer=True, positive=True), ${sp}Symbol("n", integer=True, positive=True)))`
-        : `${ident} = ${sp}MatrixSymbol(${JSON.stringify(raw)}, ${sp}Symbol("n", integer=True, positive=True), ${sp}Symbol("n", integer=True, positive=True))`,
-    );
+    defs.push(`${ident} = ${sp}MatrixSymbol(${JSON.stringify(raw)}, ${sp}Symbol("n", integer=True, positive=True), ${sp}Symbol("n", integer=True, positive=True))`);
 
   if (scope.needsPiecewise)
     defs.push([
@@ -190,9 +172,6 @@ function cellBody(ir: MathJson, scope: Scope): CellBody {
       `    return ${sp}Piecewise(*pieces) if pieces else ${sp}nan`,
     ].join('\n'));
 
-  for (const [ident, name] of [...scope.operatorSymbols].slice(previousOperators))
-    defs.push(`${ident} = ${sp}Dummy(${JSON.stringify(name)})`);
-
   return { defs, parts, newNames };
 }
 
@@ -202,8 +181,8 @@ export function cellStatements(ir: MathJson | undefined, scope: Scope): string[]
 
   // A bare `a` cell whose symbol is defined here collapses to just the
   // definition line — `a = Symbol("a")` is the cell's output.
-  const stmts = parts.flatMap(({ stmt, out }) =>
-    isStr(stmt) && newNames.has(stmt) ? [] : out.lines,
+  const stmts = parts.flatMap(({ stmt, out, dummyDefs }) =>
+    isStr(stmt) && newNames.has(stmt) ? [] : [...dummyDefs, ...out.lines],
   );
   return [...defs, ...stmts];
 }
@@ -305,10 +284,11 @@ export function compileCellInScope(
   let errorLine: number | undefined;
   const statementLines: number[] = [];
   const statements = parts
-    .map(({ out, errs, line }) => {
+    .map(({ out, dummyDefs, errs, line }) => {
       if (errs.length > 0 && errorLine === undefined) errorLine = line;
       return {
         out,
+        dummyDefs,
         line,
         error:
           errs
@@ -318,23 +298,24 @@ export function compileCellInScope(
       };
     })
     .filter(({ out, error, line }) => {
-      if (out.lines.length === 0 && error === undefined) return false;
+      if (out.lines.length === 0 && !out.declaration && error === undefined) return false;
       // The surviving statements' part indices, in order — parallel to
       // `statements`, for placing issue rows between result rows.
       statementLines.push(line);
       return true;
     })
-    .map(({ out, error, line }) => ({
+    .map(({ out, dummyDefs, error, line }) => ({
       // The worker evals each statement as written, so the result
       // pipeline (doit -> simplify -> decreasing-degree order) is
       // emitted INTO the program — the generating-code block then shows exactly
       // the code that produced the row. The mc_* helpers are the
       // worker runtime in calculator.worker.ts.
-      code:
+      code: [
+        ...dummyDefs,
         // Plot statements produce a sampled-data row, not a value —
         // clean_and_simplify would only add noise (and can't simplify
         // the marker dict anyway).
-        out.silent
+        out.silent || out.declaration
           ? out.lines.join('\n')
           : out.plot
           ? calcCapture(out.lines.join('\n'))
@@ -342,8 +323,10 @@ export function compileCellInScope(
             ? calcCapture(out.calcLines.join('\n'))
             : out.display === undefined && !out.silent && out.lines.length === 1
               ? calcCapture(calcEval(out.lines[0]))
-              : [out.lines.join('\n'), ...(out.display === undefined ? [] : [calcCapture(calcEval(out.display))])].join('\n'),
-      ...(out.silent ? { silent: true } : {}),
+              : [...out.lines, ...(out.display === undefined ? [] : [calcCapture(calcEval(out.display))])].join('\n'),
+      ].join('\n'),
+      ...(out.silent || out.declaration ? { silent: true } : {}),
+      ...(out.declaration ? { declaration: true } : {}),
       ...(error !== undefined ? { error } : {}),
       // Line anchors only matter where an error points back at input.
       ...(error !== undefined ? { line } : {}),

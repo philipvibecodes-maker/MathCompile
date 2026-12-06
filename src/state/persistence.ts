@@ -71,9 +71,9 @@ export function loadPrefs(): Prefs {
   }
 }
 
-export function savePrefs(prefs: Required<Prefs>): void {
+export function savePrefs(prefs: Prefs): void {
   try {
-    storage()?.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    storage()?.setItem(PREFS_STORAGE_KEY, JSON.stringify({ ...loadPrefs(), ...prefs }));
   } catch {
     // Storage full or disabled — prefs simply don't persist.
   }

@@ -26,6 +26,11 @@ const PYTHON_SNIPPET_MARK = /^\\mcpsnippet\{(\d+)\}$/;
 // Solve/DSolve/PDESolve heads.
 const SOLVE_STMT_MARK =
   /^\s*\\text\s*\{\s*(solve|dsolve|pdesolve|ode|pde)\s*\}\s*/;
+// Let binds the entire statement that follows the keyword.
+const LET_STMT_MARK =
+  /^\s*(?:\\text\s*\{\s*let\s*\}|\\let(?![a-zA-Z])|let(?=\s|\\ ))(?:\s|\\ )*/;
+// Keep assumption names as text so underscores and commas bypass math parsing.
+const LET_PROPERTIES = /^(.*?)(?:\\text\s*\{\s*is\s+([^{}]*)\}\s*$|\s+is\s+([^{}]*)$)/;
 export function extractPythonBlocks(latex: string): {
   latex: string;
   snippets: string[];
@@ -246,6 +251,16 @@ export function parseCellLatex(latex: string): MathJson | undefined {
         return code.trim() === ''
           ? undefined
           : pythonSourceNode(code);
+      }
+      const letMark = LET_STMT_MARK.exec(s);
+      if (letMark) {
+        const rest = s.slice(letMark[0].length);
+        const properties = LET_PROPERTIES.exec(rest);
+        if (properties) {
+          const name = properties[1].replace(/(?:\s|\\ )+$/, '');
+          return ['LetProperties', parseStatement(name), properties[2] ?? properties[3]] as MathJson;
+        }
+        return ['Let', parseStatement(rest)] as MathJson;
       }
       // `\text{solve}`/`\text{dsolve}`/`\text{pdesolve}` — strip the
       // marker word and wrap the rest so normalize() can lower it to

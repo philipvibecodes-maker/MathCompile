@@ -17,6 +17,7 @@ import {
   persistCells,
   removeStoredWorksheet,
   renameStoredWorksheet,
+  savePrefs,
   setActiveWorksheet,
   uniqueWorksheetName,
   upsertWorksheet,
@@ -118,7 +119,15 @@ export class AppStore {
   cells = $state<Cell[]>(this.boot.cells);
   focusedId = $state<number>(this.cells[0].id);
   focusEdge = $state<Edge | undefined>(undefined);
-  target = $state<TargetId>(loadPrefs().target ?? 'calculator');
+  private outputTarget = $state<TargetId>(loadPrefs().target ?? 'calculator');
+  get target(): TargetId {
+    return this.outputTarget;
+  }
+  set target(target: TargetId) {
+    // Only an explicit selection should replace the saved output target.
+    this.outputTarget = target;
+    savePrefs({ target });
+  }
   smartMode = $state(loadPrefs().smartMode ?? true);
   guideOpen = $state(loadPrefs().guideOpen ?? true);
   // "How do I…" customization: the section lists pinnedHelp, which

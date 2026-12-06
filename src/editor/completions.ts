@@ -54,6 +54,7 @@ export const COMPLETIONS: CompletionItem[] = [
   { name: 'pmatrix', hint: 'matrix', preview: '\\pmatrix{a&b\\\\c&d}' },
   { name: 'begin', hint: 'environment (pmatrix, cases, …)' },
   { name: 'def', hint: 'function definition', preview: '\\text{def} ' },
+  { name: 'let', hint: 'declare a symbol assumption', preview: '\\text{let} ' },
   { name: 'plot', hint: 'plot a function', preview: '\\text{plot} ' },
   { name: 'for', hint: 'domain condition', preview: '\\text{for} ' },
   { name: 'solve', hint: 'solve equations', preview: '\\text{solve} ' },

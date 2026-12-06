@@ -6,7 +6,6 @@ import { asInt, headOf, isArr, isHead, isNum, isStr } from './nodes';
 import { PREC_ATOM, PREC_MUL } from './precedence';
 
 interface CollectionEmitter extends ExpressionEmitter {
-  assumeFrom(member: MathJson, set: MathJson): void;
   emitMember(member: MathJson): string;
   fn(name: string): string;
   sym(name: string): string;
@@ -245,15 +244,7 @@ export function emitCollection(
         // Open marks an interval endpoint — a stray one is meaningless.
         return [emitter.emit(args[0]), PREC_ATOM];
       case 'Element': {
-        // x \in S — sp.Contains requires a real Set (a bare Symbol raises
-        // TypeError); a non-set operand is wrapped as a singleton like
-        // the Union operands (`x \in S` -> `x \in {S}`). A first-referenced
-        // member also picks up the set's domain as Symbol kwargs
-        // (\mathbb{R} -> real=True, or MatrixSymbol dims for
-        // \mathbb{R}^{2\times2} — assumeFrom must run even when the set
-        // isn't setish); \notin asserts the opposite, so NotElement
-        // intentionally skips emitter.
-        emitter.assumeFrom(args[0], args[1]);
+        // Contains requires a Set. A bare operand is read as a singleton.
         const set = args[1];
         if (!emitter.isSetish(set) && isHead(set, 'Power') && emitter.isSetish(set[1])) {
           // \mathbb{R}^{2\times2} / \mathbb{R}^n — SymPy has no matrix

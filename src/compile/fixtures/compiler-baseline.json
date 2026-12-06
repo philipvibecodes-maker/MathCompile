@@ -2584,7 +2584,7 @@
           },
           "python": {
             "ok": true,
-            "program": "from sympy import *\n\n# cell 1\nA = FiniteSet(1, 2, 3)\n\n# cell 2\nx = Symbol(\"x\", real=True)\nwith assuming(Q.real(x)):\n    Contains(x, Interval(0, 5, left_open=True, right_open=True))",
+            "program": "from sympy import *\n\n# cell 1\nA = FiniteSet(1, 2, 3)\n\n# cell 2\nx = Symbol(\"x\")\nContains(x, Interval(0, 5, left_open=True, right_open=True))",
             "importLine": "from sympy import *",
             "cellLines": [
               [
@@ -2593,9 +2593,8 @@
               ],
               [
                 "from sympy import *",
-                "x = Symbol(\"x\", real=True)",
-                "with assuming(Q.real(x)):",
-                "    Contains(x, Interval(0, 5, left_open=True, right_open=True))"
+                "x = Symbol(\"x\")",
+                "Contains(x, Interval(0, 5, left_open=True, right_open=True))"
               ]
             ],
             "cellIssues": [
@@ -2861,7 +2860,7 @@
           },
           "python": {
             "ok": true,
-            "program": "import sympy as sp\n\n# cell 1\nA = sp.FiniteSet(1, 2, 3)\n\n# cell 2\nx = sp.Symbol(\"x\", real=True)\nwith sp.assuming(sp.Q.real(x)):\n    sp.Contains(x, sp.Interval(0, 5, left_open=True, right_open=True))",
+            "program": "import sympy as sp\n\n# cell 1\nA = sp.FiniteSet(1, 2, 3)\n\n# cell 2\nx = sp.Symbol(\"x\")\nsp.Contains(x, sp.Interval(0, 5, left_open=True, right_open=True))",
             "importLine": "import sympy as sp",
             "cellLines": [
               [
@@ -2870,9 +2869,8 @@
               ],
               [
                 "import sympy as sp",
-                "x = sp.Symbol(\"x\", real=True)",
-                "with sp.assuming(sp.Q.real(x)):",
-                "    sp.Contains(x, sp.Interval(0, 5, left_open=True, right_open=True))"
+                "x = sp.Symbol(\"x\")",
+                "sp.Contains(x, sp.Interval(0, 5, left_open=True, right_open=True))"
               ]
             ],
             "cellIssues": [

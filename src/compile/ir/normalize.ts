@@ -1230,6 +1230,8 @@ export function normalizeIR(
     // the declaredFns pre-scan below see the chained-relation shape and
     // never mistake the nested form for an assignment.
     if (h === 'Equal') node = flattenEqual(node);
+    if (h === 'LetProperties' && atStatement)
+      return [h, normalize(node[1], false), node[2]];
     // `\text{plot} <stmt-expr>` — strip the marker before any other
     // statement rule sees the node; it binds the whole expression
     // (see splitPlotMark).

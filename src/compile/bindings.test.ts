@@ -85,18 +85,29 @@ describe('immutable math bindings', () => {
       { json: ['PythonSource', 'a = 2\nA = __import__("sympy").eye(2)\ni = 3\ne = 4\nb = 6'] },
       ...inputs(['a+1', '\\det A', 'i+e', 'b=5']),
     ]);
-    expect(out.cells[1].defs).toContain(
-      'a = globals().setdefault("a", Symbol("a"))',
+    expect(out.cells[1].defs).toEqual([
+      'if "a" in globals(): raise NameError("math binding is immutable: a")',
+      'a = Symbol("a")',
+    ]);
+    expect(out.cells[2].defs[0]).toBe(
+      'if "A" in globals(): raise NameError("math binding is immutable: A")',
     );
-    expect(out.cells[2].defs[0]).toContain(
-      'A = globals().setdefault("A", MatrixSymbol("A"',
-    );
+    expect(out.cells[2].defs[1]).toContain('A = MatrixSymbol("A"');
     expect(out.cells[3].statements[0].code).toContain(
       'globals().get("i", I) + globals().get("e", E)',
     );
     expect(out.cells[4].statements[0].code).toContain(
       'if "b" in globals(): raise NameError("math binding is immutable: b")',
     );
+  });
+
+  it('checks declarations when the full worksheet has a blank Python cell', () => {
+    const cells = inputs(['x+1']);
+    const out = compileCellsForCalc(cells, { worksheetCells: [...cells, { kind: 'python' }] });
+    expect(out.cells[0].defs).toEqual([
+      'if "x" in globals(): raise NameError("math binding is immutable: x")',
+      'x = Symbol("x")',
+    ]);
   });
 
   it('does not commit metadata from a fresh failed function definition', () => {
@@ -171,8 +182,8 @@ for (const importAll of [true, false]) {
       const out = calc(['S=2', 'x\\in\\mathbb{R}', 'I=2', 'i^2', 'E=2', 'e^2', 'Q=2', 'p\\in\\mathbb{P}']);
       expect(out.cells[0].statements[0].code).toContain(`S_ = ${sp}Integer(2)\n`);
       expect(out.cells[1].statements[0].code).toContain(`${sp}S.Reals`);
-      expect(out.cells[3].statements[0].code).toContain(`globals().get("i", ${sp}I)**2`);
-      expect(out.cells[5].statements[0].code).toContain(`globals().get("e", ${sp}E)**2`);
+      expect(out.cells[3].statements[0].code).toContain(`${sp}I**2`);
+      expect(out.cells[5].statements[0].code).toContain(`${sp}E**2`);
       expect(out.cells[7].statements[0].code).toContain(`${sp}Q.prime`);
     });
 
@@ -181,8 +192,8 @@ for (const importAll of [true, false]) {
         { json: ['Assign', 'x_{+}', 7] as MathJson }, ...inputs(['x_{-}-x_{+}'])];
       const out = compileCellsForCalc(cells, { importAll });
       expect(out.cells[0].defs).toEqual([
-        `x_minus_ = globals().setdefault("x_minus_", ${sp}Symbol("x_{-}"))`,
-        `x_plus_ = globals().setdefault("x_plus_", ${sp}Symbol("x_{+}"))`,
+        `x_minus_ = ${sp}Symbol("x_{-}")`,
+        `x_plus_ = ${sp}Symbol("x_{+}")`,
       ]);
       expect(out.cells[1].statements[0].code).toBe('_mc_display_value = clean_and_simplify(x_minus_ - x_plus_)');
       expect(out.cells[2].statements[0].error).toContain('immutable');
@@ -287,7 +298,7 @@ describe('CG-16 parameter and binding lifetimes', () => {
     ]);
     expect(out.cells[0].statements[0].code).toContain('def x_plus_(t):');
     expect(out.cells[1].defs).toContain(
-      'x_plus_2_ = globals().setdefault("x_plus_2_", Symbol("x_{+}"))',
+      'x_plus_2_ = Symbol("x_{+}")',
     );
   });
 

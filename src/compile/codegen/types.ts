@@ -14,6 +14,8 @@ export interface StatementOut {
   /** The statement produces a plot, not a value — the calc path must not
    * wrap its line in clean_and_simplify (the row carries sampled data). */
   plot?: boolean;
+  /** A math declaration has no answer row, even if all its code is in the prelude. */
+  declaration?: boolean;
   /** Execs for side effects only (a verbatim PythonSource) — the
    * calculator runs it but produces no result row. */
   silent?: boolean;
@@ -21,6 +23,8 @@ export interface StatementOut {
 
 
 export interface CellInput {
+  /** A blank Python cell has a kind even before it produces IR. */
+  kind?: string;
   json?: MathJson;
 }
 
@@ -62,10 +66,11 @@ export interface CalcStatement {
    * math statements visibly assign `_mc_display_value`; Python source is
    * executed verbatim with `silent` and has no implicit result semantics. */
   code: string;
-  /** Execs for side effects only (verbatim Python source) — the
-   * worker binds the names and returns a marker row the client drops,
-   * so no result row shows. */
+  /** The worker executes this statement without producing a result row.
+   * Verbatim Python can still produce captured stdout. */
   silent?: boolean;
+  /** Silent math declarations still participate in the math-only snapshot cache. */
+  declaration?: boolean;
   /** Set when the statement itself failed to emit — reported as an
    * error row in place so the cell keeps written order. */
   error?: string;

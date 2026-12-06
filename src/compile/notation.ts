@@ -940,6 +940,12 @@ export const NOTATION: Notation[] = [
       + 'marker',
   },
   {
+    name: 'Let',
+    heads: ['Let', 'LetProperties'],
+    commands: ['let'],
+    note: 'Let declares assumptions for a symbol.',
+  },
+  {
     name: 'Plot',
     heads: ['Plot'],
     commands: ['plot'],
@@ -1164,7 +1170,7 @@ const STRUCTURAL_HEADS = [
   // statement-level IR — 'DepVar' and 'IC' are the child shapes inside
   // DSolve/PDESolve statements (unknowns-to-solve and initial
   // conditions); they only ever appear as statement children.
-  'Assign', 'Declare', 'Block', 'WhereBlock', 'Function',
+  'Let', 'LetProperties', 'Assign', 'Declare', 'Block', 'WhereBlock', 'Function',
   'DepVar', 'IC',
   // verbatim \python{...} source — codegen emits it uninterpreted
   'PythonSource',

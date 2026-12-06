@@ -21,7 +21,7 @@ for (const importAll of [true, false]) {
 
     const cases: { latex: string; expected?: RegExp }[] = [
       { latex: 'S=2' },
-      { latex: 'x\\in\\mathbb{R}', expected: /True/ },
+      { latex: '\\text{let} x\\in\\mathbb{R}' },
       { latex: 'I=2' },
       { latex: 'i^2', expected: /^[−-]1$/ },
       { latex: 'E=2' },

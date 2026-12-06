@@ -34,8 +34,20 @@ import {
 } from './nodes';
 import { PREC_ADD, PREC_ATOM, PREC_LOW, PREC_MUL, PREC_POW, PREC_UNARY } from './precedence';
 import { Scope } from './scope';
+import type { StatementOut } from './types';
+
+// Constructor predicates supported by SymPy's Symbol assumptions.
+const SYMBOL_PROPERTIES = new Set([
+  'algebraic', 'antihermitian', 'commutative', 'complex', 'composite', 'even',
+  'extended_negative', 'extended_nonnegative', 'extended_nonpositive', 'extended_nonzero',
+  'extended_positive', 'extended_real', 'finite', 'hermitian', 'imaginary', 'infinite',
+  'integer', 'irrational', 'negative', 'noninteger', 'nonnegative', 'nonpositive', 'nonzero',
+  'odd', 'polar', 'positive', 'prime', 'rational', 'real', 'transcendental', 'zero',
+]);
 
 export class Emitter {
+  // The prelude must preserve the assumptions seen by earlier rows.
+  readonly initialAssumptions = new Map<string, ReadonlySet<string>>();
   scope: Scope;
   constructor(scope: Scope) {
     this.scope = scope;
@@ -259,12 +271,13 @@ export class Emitter {
     // `i = …` assignment keeps it an ordinary symbol.
     if (
       name === 'i' &&
+      !this.scope.kinds.assumptions.has(name) &&
       !this.scope.decls.defined.has(name) &&
       !this.scope.emit.bound.has(name)
     ) {
       return this.scope.emit.lambdaBound.has(name)
         ? this.scope.allocate(this.scope.emit.symbols, name, 'symbol')
-        : this.scope.sharedRuntime
+        : this.scope.hasPythonCells
           ? `globals().get("i", ${this.sp}I)`
           : `${this.sp}I`;
     }
@@ -468,36 +481,22 @@ export class Emitter {
     return typeof v === 'number' && Number.isInteger(v) && v > 0;
   }
 
-  /** Domain constraints a set operand implies for a member symbol.
-   * `assuming` marks memberships that need a `with assuming(...)` block
-   * (the member's domain can't be expressed by the set itself). */
-  private constraintsFor(set: MathJson | undefined): {
-    kwargs: string[];
-    preds: string[];
-    assuming: boolean;
-  } | null {
-    if (isStr(set)) {
-      const c = SET_CONSTRAINTS[set];
-      return c ? { ...c, assuming: false } : null;
-    }
-    // A real interval constrains its members to the reals.
-    if (isHead(set, 'Interval'))
-      return { kwargs: ['real=True'], preds: ['real'], assuming: true };
-    return null;
+  /** Constructor kwargs implied by a supported membership domain. */
+  private membershipAssumptions(set: MathJson | undefined): string[] | undefined {
+    if (isHead(set, 'Interval')) return ['real=True'];
+    if (isStr(set) && Object.hasOwn(SET_CONSTRAINTS, set))
+      return SET_CONSTRAINTS[set].kwargs;
+    return undefined;
   }
 
-  /** Record membership-derived Symbol kwargs for a first-referenced
-   * name (`x \in \mathbb{R}` before any def -> `real=True`). Also
-   * records MatrixSymbol dims for `A \in \mathbb{R}^{m\times n}` — the
-   * membership is the only place the member's shape is stated. */
-  assumeFrom(member: MathJson, set: MathJson): void {
-    if (
-      !isStr(member) ||
-      this.scope.decls.defined.has(member) ||
-      this.scope.emit.bound.has(member)
-    )
-      return;
-    if (
+  emitAssumption(node: MathJson): StatementOut {
+    const relation = headOf(node);
+    const left = isArr(node) ? node[1] : undefined;
+    const right = isArr(node) ? node[2] : undefined;
+    const membership = relation === 'Element';
+    const name = left === 0 && !membership ? right : left;
+    const set = membership ? right : undefined;
+    const dimensions =
       isHead(set, 'Power') &&
       this.isSetish(set[1]) &&
       (isHead(set[2], 'Multiply') ||
@@ -505,52 +504,98 @@ export class Emitter {
         isHead(set[2], 'CircleTimes') ||
         isHead(set[2], 'CircledAst')) &&
       (set[2] as MathJson[]).length === 3 &&
-      (set[2] as MathJson[]).slice(1).every((e) => this.isPosInt(e))
-    ) {
-      const dims = (set[2] as MathJson[]).slice(1) as number[];
-      this.scope.pinMatrixDims(member, [String(dims[0]), String(dims[1])]);
-      return;
+      (set[2] as MathJson[]).slice(1).every((e) => this.isPosInt(e));
+    const signs: Record<string, readonly [string, string]> = {
+      Greater: ['positive', 'negative'],
+      GreaterEqual: ['nonnegative', 'nonpositive'],
+      Less: ['negative', 'positive'],
+      LessEqual: ['nonpositive', 'nonnegative'],
+    };
+    const sign = relation && Object.hasOwn(signs, relation) && (left === 0 || right === 0)
+      ? signs[relation][left === 0 ? 1 : 0]
+      : undefined;
+    const zero = (left === 0 || right === 0) && (relation === 'Equal' || relation === 'NotEqual')
+      ? `zero=${relation === 'Equal' ? 'True' : 'False'}`
+      : undefined;
+    const kwargs = sign ? [`${sign}=True`] : zero ? [zero] : this.membershipAssumptions(set);
+    if (!isArr(node) || node.length !== 3 || !isVariableName(name) || (!kwargs && !dimensions)) {
+      this.scope.flag('error', 'let expects a symbol compared with zero or membership in a supported domain');
+      return { lines: [] };
     }
-    const c = this.constraintsFor(set);
-    if (!c) return;
-    this.scope.assume(member, c.kwargs);
+    const defined = this.scope.decls.defined.has(name);
+    const unbound = !defined && !this.scope.emit.bound.has(name);
+    if (dimensions) {
+      if (unbound) {
+        const dims = (set as [MathJson, MathJson, MathJson[]])[2];
+        this.scope.pinMatrixDims(name, [String(dims[1]), String(dims[2])]);
+        this.emit(name);
+      }
+      return { lines: [], declaration: true };
+    }
+
+    const existingSymbol = defined && this.scope.bindings.get(name) === 'symbol';
+    if (!kwargs || (!unbound && !existingSymbol) || this.scope.kinds.matrixDims.has(name))
+      return { lines: [], declaration: true };
+    return this.declareSymbolAssumptions(name, kwargs, defined);
   }
 
-  /** A membership statement can refine a symbol introduced in an earlier cell. */
-  refineMembership(node: MathJson): string | undefined {
-    if (!isHead(node, 'Element') || !isStr(node[1])) return undefined;
-    const name = node[1];
-    if (!this.scope.decls.defined.has(name) || this.scope.bindings.get(name) !== 'symbol' ||
-        this.scope.kinds.matrixDims.has(name)) return undefined;
-    const constraints = this.constraintsFor(node[2]);
-    if (!constraints) return undefined;
+  emitSymbolProperties(name: MathJson, properties: MathJson): StatementOut {
+    const defined = isStr(name) && this.scope.decls.defined.has(name);
+    if (!isVariableName(name) || name === 'i' || !isStr(properties) ||
+        (defined && this.scope.bindings.get(name) !== 'symbol') ||
+        this.scope.emit.bound.has(name) || this.scope.emit.functions.has(name) ||
+        this.scope.py.fns.has(name) || this.matrixValued(name, true)) {
+      this.scope.flag('error', 'let properties require an unassigned scalar symbol');
+      return { lines: [] };
+    }
+    const kwargs: string[] = [];
+    for (const entry of properties.split(',')) {
+      const match = /^(?:(not)\s+)?([a-z_]+)(?:\s*=\s*([Tt]rue|[Ff]alse))?$/.exec(entry.trim());
+      if (!match || !SYMBOL_PROPERTIES.has(match[2]) || (match[1] && match[3])) {
+        this.scope.flag('error', `unknown Symbol assumption: ${entry.trim() || '(empty)'}`);
+        return { lines: [] };
+      }
+      const value = match[1] || match[3]?.toLowerCase() === 'false' ? 'False' : 'True';
+      kwargs.push(`${match[2]}=${value}`);
+    }
+    return this.declareSymbolAssumptions(name, kwargs, defined);
+  }
+
+  private declareSymbolAssumptions(name: string, kwargs: string[], defined: boolean): StatementOut {
+    const before = this.scope.errorCount;
+    const update = this.applySymbolAssumptions(name, kwargs, this.scope.emit.symbols.has(name), defined);
+    if (this.scope.errorCount !== before) return { lines: [] };
+    this.emit(name);
+    return { lines: update === undefined ? [] : [update], declaration: true };
+  }
+
+  private applySymbolAssumptions(
+    name: string,
+    kwargs: string[],
+    localSymbol: boolean,
+    defined: boolean,
+  ): string | undefined {
     const previous = this.scope.kinds.assumptions.get(name);
-    if (constraints.kwargs.every((kw) => previous?.has(kw))) return undefined;
-    this.scope.assume(name, constraints.kwargs);
+    const merged = new Set([...(previous ?? []), ...kwargs]);
+    for (const kw of kwargs) {
+      const [key, value] = kw.split('=');
+      if (merged.has(`${key}=${value === 'True' ? 'False' : 'True'}`)) {
+        this.scope.flag('error', `conflicting assumptions for ${name}: ${key}`);
+        return undefined;
+      }
+    }
+    if (kwargs.every((kw) => previous?.has(kw))) return undefined;
+    if (localSymbol && !defined && !this.initialAssumptions.has(name))
+      this.initialAssumptions.set(name, new Set(previous));
+    this.scope.assume(name, kwargs);
+    if (!defined && !localSymbol) return undefined;
     const ident = this.scope.ident(name);
     const display = Object.hasOwn(CE_DISPLAY_NAMES, name) ? CE_DISPLAY_NAMES[name] : name;
-    const kwargs = [...this.scope.kinds.assumptions.get(name)!].join(', ');
-    const rebind = `${ident} = ${this.sp}Symbol(${JSON.stringify(display)}, ${kwargs})`;
-    // setdefault may have found a concrete value supplied by verbatim Python.
-    return this.scope.sharedRuntime
+    const rebind = `${ident} = ${this.sp}Symbol(${JSON.stringify(display)}, ${[...merged].join(', ')})`;
+    // A Python cell may have replaced the symbol with a concrete value.
+    return this.scope.hasPythonCells
       ? `if isinstance(${ident}, ${this.sp}Symbol): ${rebind}`
       : rebind;
-  }
-
-  /** `with ...assuming(...):` header for compound memberships like
-   * `x \in (a,b]`, or null when the statement emits flat. */
-  assumingWrap(node: MathJson): string | null {
-    if (!isArr(node) || headOf(node) !== 'Element' || node.length < 3)
-      return null;
-    const [member, set] = [node[1], node[2]];
-    if (!isStr(member)) return null;
-    const c = this.constraintsFor(set);
-    if (!c?.assuming) return null;
-    const ident = this.scope.ident(member);
-    const preds = c.preds.map((p) => `${this.sp}Q.${p}(${ident})`);
-    const joined =
-      preds.length === 1 ? preds[0] : preds.map((p) => `(${p})`).join(' & ');
-    return `with ${this.sp}assuming(${joined}):`;
   }
 
   /** Is this node guaranteed to emit a SymPy Set? Gates Contains/Union/
@@ -869,7 +914,7 @@ export class Emitter {
    * code, parameters and names resolved through globals can hold any type. */
   isSympyScalar(node: MathJson | undefined): boolean {
     if (isStr(node)) {
-      if (node === 'Pi' || (!this.scope.sharedRuntime &&
+      if (node === 'Pi' || (!this.scope.hasPythonCells &&
           (node === 'ExponentialE' || node === 'ImaginaryUnit')))
         return true;
       return !this.scope.hasPython && this.scope.py.fns.size === 0 &&
@@ -925,9 +970,9 @@ export class Emitter {
         return [`${this.sp}Interval.open(-${this.sp}oo, 0)`, PREC_ATOM];
       const c = CONSTANTS[node];
       if (c) {
-        if (this.scope.sharedRuntime && node === 'ExponentialE')
+        if (this.scope.hasPythonCells && node === 'ExponentialE')
           return [`globals().get("e", ${this.constName(c)})`, PREC_ATOM];
-        if (this.scope.sharedRuntime && node === 'ImaginaryUnit')
+        if (this.scope.hasPythonCells && node === 'ImaginaryUnit')
           return [`globals().get("i", ${this.constName(c)})`, PREC_ATOM];
         return [this.constName(c), PREC_ATOM];
       }

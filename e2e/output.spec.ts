@@ -400,3 +400,15 @@ test('latex output shows multi-line cells as separate lines', async () => {
     .evaluate((el) => el.textContent);
   expect(text).toBe('x\\\\\ny');
 });
+
+test('let declares an assumption while a bare comparison stays symbolic', async () => {
+  await setTarget(page, 'python');
+  await cell(page, 0).pressSequentially('a>0');
+  const output = page.locator('.cell-python').first();
+  await expect(output).toContainText('Symbol("a")');
+  await expect(output).toContainText('Gt(a, 0)');
+
+  await clearFirstCell(page);
+  await cell(page, 0).pressSequentially('leta>0');
+  await expect(output).toContainText('Symbol("a", positive=True)');
+});

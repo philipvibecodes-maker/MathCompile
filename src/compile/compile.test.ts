@@ -71,6 +71,17 @@ const FIXTURES: {
     expectedPython: ["x, y = sp.symbols('x y')", '-x + 3 - y'],
   },
   {
+    latex: String.raw`\displaylines{7\\ \sum_{i=1}^{3} i\\ 8\\ \prod_{k=1}^{4} k}`,
+    expectedPython: [
+      '7',
+      '_i = sp.Dummy("i")',
+      'sp.summation(_i, (_i, 1, 3))',
+      '8',
+      '_k = sp.Dummy("k")',
+      'sp.product(_k, (_k, 1, 4))',
+    ],
+  },
+  {
     latex: '\\int_{a}^{b} x\\,dx',
     expectedIR: ['Integrate', 'x', ['Limits', 'x', 'a', 'b']],
     expectedPython: [
@@ -222,18 +233,13 @@ const FIXTURES: {
     // Symbolic vectors declared via \mathbb{R}^{3\times1} lower through
     // .as_explicit() — MatrixSymbol has no .cross.
     latex:
-      'u \\in \\mathbb{R}^{3\\times1} \\\\ v \\in \\mathbb{R}^{3\\times1} ' +
+      'let u \\in \\mathbb{R}^{3\\times1} \\\\ let v \\in \\mathbb{R}^{3\\times1} ' +
       '\\\\ u \\times v',
     expectedPython: [
       'u = sp.MatrixSymbol("u", 3, 1)',
       'v = sp.MatrixSymbol("v", 3, 1)',
-      'Element = sp.Function("Element")',
-      'MatrixSpace = sp.Function("MatrixSpace")',
-      'Element(u, MatrixSpace(sp.S.Reals, 3, 1))',
-      'Element(v, MatrixSpace(sp.S.Reals, 3, 1))',
       '(u).as_explicit().cross((v).as_explicit())',
     ],
-    issues: ['matrix space'],
   },
   {
     // A scalar mixed into a cross is an error — the statement drops.
@@ -979,53 +985,38 @@ const FIXTURES: {
     expectedPython: ['sp.S.Reals'],
   },
   {
-    // \in maps to sp.Contains only when the operand is provably a Set —
-    // a bare symbol S keeps the flagged Element(...) stub because
-    // sp.Contains raises TypeError on it. A first-referenced member
-    // also carries the set's domain on its Symbol constructor.
-    latex: 'x \\in \\mathbb{R}',
+    // A let membership declares the symbol's domain.
+    latex: 'let x \\in \\mathbb{R}',
     expectedPython: [
       'x = sp.Symbol("x", real=True)',
-      'sp.Contains(x, sp.S.Reals)',
     ],
   },
   {
     // Each standard number set contributes the fullest Symbol kwargs
     // the constructor allows.
-    latex: 'x \\in \\mathbb{Z}',
+    latex: 'let x \\in \\mathbb{Z}',
     expectedPython: [
       'x = sp.Symbol("x", integer=True)',
-      'sp.Contains(x, sp.S.Integers)',
     ],
   },
   {
-    latex: 'x \\in \\mathbb{N}',
+    latex: 'let x \\in \\mathbb{N}',
     expectedPython: [
       'x = sp.Symbol("x", integer=True, nonnegative=True)',
-      'sp.Contains(x, sp.S.Naturals0)',
     ],
   },
   {
-    // Interval membership implies the real domain too — first-referenced
-    // symbols get real=True, and the membership emits inside a
-    // `with assuming(Q.real(x)):` block since the interval itself
-    // can't carry the member's assumption.
-    latex: 'x \\in (a,b]',
+    // Interval membership implies real=True without evaluating the bounds.
+    latex: 'let x \\in (a,b]',
     expectedPython: [
-      "a, b = sp.symbols('a b')",
       'x = sp.Symbol("x", real=True)',
-      'with sp.assuming(sp.Q.real(x)):',
-      '    sp.Contains(x, sp.Interval(a, b, left_open=True))',
     ],
   },
   {
-    // A member already bound (Assign) is not first-referenced — no
-    // Symbol kwargs, but the interval membership still assumes real.
-    latex: '\\displaylines{ x = 1 \\\\ x \\in (0,2] }',
+    // A let membership leaves an assigned value in place.
+    latex: '\\displaylines{ x = 1 \\\\ let x \\in (0,2] }',
     expectedPython: [
       'x = sp.Integer(1)',
-      'with sp.assuming(sp.Q.real(x)):',
-      '    sp.Contains(x, sp.Interval(0, 2, left_open=True))',
     ],
   },
   {
@@ -1065,28 +1056,24 @@ const FIXTURES: {
     expectedPython: ["g, f, x = sp.symbols('g f x')", 'g * f * x'],
   },
   {
-    // \mathbb{P} — sp.S.Primes doesn't exist; the primes set is a
-    // ConditionSet, and x still picks up prime=True.
-    latex: 'x \\in \\mathbb{P}',
+    // Prime-set membership declares prime=True.
+    latex: 'let x \\in \\mathbb{P}',
     expectedPython: [
       'x = sp.Symbol("x", prime=True)',
-      'sp.Contains(x, sp.ConditionSet(sp.Symbol("p"), sp.Q.prime(sp.Symbol("p")), sp.S.Naturals))',
     ],
   },
   {
     // \mathbb{Z}^+ — CE names it PositiveIntegers; the naturals.
-    latex: 'x \\in \\mathbb{Z}^{+}',
+    latex: 'let x \\in \\mathbb{Z}^{+}',
     expectedPython: [
       'x = sp.Symbol("x", integer=True, positive=True)',
-      'sp.Contains(x, sp.S.Naturals)',
     ],
   },
   {
     // \mathbb{R}_+ — positive reals are an open interval, not an S.* set.
-    latex: 'x \\in \\mathbb{R}_{+}',
+    latex: 'let x \\in \\mathbb{R}_{+}',
     expectedPython: [
       'x = sp.Symbol("x", positive=True)',
-      'sp.Contains(x, sp.Interval.open(0, sp.oo))',
     ],
   },
   {
@@ -1101,16 +1088,11 @@ const FIXTURES: {
     ],
   },
   {
-    // A \in \mathbb{R}^{2\times2} — no SymPy matrix space exists; the
-    // member becomes a MatrixSymbol and the membership a readable stub.
-    latex: 'A \\in \\mathbb{R}^{2\\times2}',
+    // Matrix-space membership declares a MatrixSymbol.
+    latex: 'let A \\in \\mathbb{R}^{2\\times2}',
     expectedPython: [
       'A = sp.MatrixSymbol("A", 2, 2)',
-      'Element = sp.Function("Element")',
-      'MatrixSpace = sp.Function("MatrixSpace")',
-      'Element(A, MatrixSpace(sp.S.Reals, 2, 2))',
     ],
-    issues: ['matrix space'],
   },
   {
     // Set-builder: {x | p} filters, {x ∈ D | p} a ConditionSet with base
@@ -1455,16 +1437,12 @@ const FIXTURES: {
     // A \in R^{mxn}-declared name as integrand → MatrixSymbol constant
     // with the declared dims.
     latex:
-      '\\displaylines{A \\in \\mathbb{R}^{2\\times2} \\\\ \\int A\\;dx}',
+      '\\displaylines{let A \\in \\mathbb{R}^{2\\times2} \\\\ \\int A\\;dx}',
     expectedPython: [
       'x = sp.Symbol("x")',
       'A = sp.MatrixSymbol("A", 2, 2)',
-      'Element = sp.Function("Element")',
-      'MatrixSpace = sp.Function("MatrixSpace")',
-      'Element(A, MatrixSpace(sp.S.Reals, 2, 2))',
       'sp.integrate(A, x) + sp.MatrixSymbol("C", 2, 2)',
     ],
-    issues: ['matrix space'],
   },
   {
     // x' = 1 assigns a primed variable — functionDefShape used to match
@@ -2338,8 +2316,8 @@ describe('matrix-returning functions', () => {
       ),
     );
     const stmts = out.cells[1].statements.map((s) => s.code);
-    expect(stmts.some((s) => s.includes('\na = diff(phi(x, y), x)\n'))).toBe(true);
-    expect(stmts.some((s) => s.includes('\nb = diff(phi(x, y), y)\n'))).toBe(true);
+    expect(stmts.some((s) => s.startsWith('a = diff(phi(x, y), x)\n'))).toBe(true);
+    expect(stmts.some((s) => s.startsWith('b = diff(phi(x, y), y)\n'))).toBe(true);
     expect(stmts[2]).toBe('_mc_display_value = clean_and_simplify(a.cross(b))');
   });
 

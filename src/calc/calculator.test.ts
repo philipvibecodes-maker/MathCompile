@@ -20,6 +20,9 @@ const calcAll = (...latexs: string[]) =>
 // clean_and_simplify wrap.
 const F = (e: string) => `_mc_display_value = clean_and_simplify(${e})`;
 
+const withDummies = (code: string, ...names: string[]) =>
+  [...names.map((name) => `_${name} = sp.Dummy("${name}")`), F(code)].join('\n');
+
 describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
   it('compiles an expression to a prelude + one eval statement', () => {
     const prog = calc('x+1');
@@ -65,9 +68,9 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
 
   it('lowers integrals/sums to sympy calls like the python target', () => {
     const prog = calc('\\int_{0}^{1}x\\,dx');
-    expect(prog.statements[0].code).toBe(F('sp.integrate(_x, (_x, 0, 1))'));
+    expect(prog.statements[0].code).toBe(withDummies('sp.integrate(_x, (_x, 0, 1))', 'x'));
     expect(calc('\\sum_{i=0}^{n}\\binom{i}{n}').statements[0].code).toBe(
-      F('sp.summation(sp.binomial(_i, n), (_i, 0, n))'),
+      withDummies('sp.summation(sp.binomial(_i, n), (_i, 0, n))', 'i'),
     );
   });
 
@@ -117,13 +120,13 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
   it('emits two-sided limits (dir +-), keeping variable and direction', () => {
     // sp.limit's default dir='+' would silently right-hand a bare \lim.
     expect(calc('\\lim_{x\\to0}\\frac{1}{x}').statements[0].code).toBe(
-      F('sp.limit(sp.sympify(1) / _x, _x, 0, dir=\'+-\')'),
+      withDummies('sp.limit(sp.sympify(1) / _x, _x, 0, dir=\'+-\')', 'x'),
     );
     expect(calc('\\lim_{x\\to0^{+}}\\frac{1}{x}').statements[0].code).toBe(
-      F(`sp.limit(sp.sympify(1) / _x, _x, 0, dir='+')`),
+      withDummies(`sp.limit(sp.sympify(1) / _x, _x, 0, dir='+')`, 'x'),
     );
     expect(calc('\\lim_{x\\to0^{-}}\\frac{1}{x}').statements[0].code).toBe(
-      F(`sp.limit(sp.sympify(1) / _x, _x, 0, dir='-')`),
+      withDummies(`sp.limit(sp.sympify(1) / _x, _x, 0, dir='-')`, 'x'),
     );
   });
 
@@ -154,9 +157,74 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
     );
   });
 
+  it('requires let for sign and membership assumptions', () => {
+    const comparison = calc('a>0');
+    expect(comparison.prelude).toContain('a = sp.Symbol("a")');
+    expect(comparison.statements[0].code).toBe(F('sp.Gt(a, 0)'));
+    expect(calc('x\\in\\mathbb{R}').prelude).toContain('x = sp.Symbol("x")');
+
+    const assumption = calc('\\text{let}\\ a>0');
+    expect(assumption.prelude).toContain('a = sp.Symbol("a", positive=True)');
+    expect(calc('let 0\\le a').prelude).toContain('a = sp.Symbol("a", nonnegative=True)');
+
+    const ordered = calc('\\displaylines{a>0\\\\let a>0\\\\a>0}');
+    expect(ordered.prelude).toContain('a = sp.Symbol("a")');
+    expect(ordered.statements[0].code).toBe(F('sp.Gt(a, 0)'));
+    expect(ordered.statements[1].code).toContain('a = sp.Symbol("a", positive=True)');
+    expect(ordered.statements[2].code).toBe(F('sp.Gt(a, 0)'));
+  });
+
+  it('declares and refines symbol assumptions without result expressions', () => {
+    const prog = calc(String.raw`\text{let}\ m\in\mathbb{R}\\
+      \text{let}\ m\ \ne0`);
+    expect(prog.prelude).toContain('m = sp.Symbol("m", real=True)');
+    expect(prog.statements).toEqual([
+      { code: '', silent: true, declaration: true },
+      { code: 'm = sp.Symbol("m", real=True, zero=False)', silent: true, declaration: true },
+    ]);
+  });
+
+  it('passes the full requested Symbol assumption dictionary to SymPy', () => {
+    const assumptions = {
+      algebraic: true, commutative: true, complex: true, extended_negative: false,
+      extended_nonnegative: true, extended_nonpositive: false, extended_nonzero: true,
+      extended_positive: true, extended_real: true, finite: true, hermitian: true,
+      imaginary: false, infinite: false, integer: true, irrational: false, negative: false,
+      noninteger: false, nonnegative: true, nonpositive: false, nonzero: true,
+      positive: true, rational: true, real: true, transcendental: false, zero: false,
+    };
+    const entries = Object.entries(assumptions);
+    const text = entries.map(([key, value]) => value ? key : `not ${key}`).join(', ');
+    const kwargs = entries.map(([key, value]) => `${key}=${value ? 'True' : 'False'}`).join(', ');
+    const prog = calc(String.raw`\text{let} a\text{is ${text}}`);
+    expect(prog.issues).toEqual([]);
+    expect(prog.prelude).toContain(`a = sp.Symbol("a", ${kwargs})`);
+  });
+
+  it('combines named assumptions with regular let declarations', () => {
+    const prog = calcAll('a', 'let a > 0', 'let a is integer, negative=False');
+    expect(prog.cells[0].defs).toEqual(['a = sp.Symbol("a")']);
+    expect(prog.cells[2].statements[0].code).toContain(
+      'a = sp.Symbol("a", positive=True, integer=True, negative=False)',
+    );
+    expect(calc('let a = 0').prelude).toContain('a = sp.Symbol("a", zero=True)');
+    expect(calc('let a is commutative=false').prelude).toContain(
+      'a = sp.Symbol("a", commutative=False)',
+    );
+  });
+
+  it('rejects unsupported or contradictory properties before changing the symbol', () => {
+    const prog = calc(String.raw`\displaylines{let a is integer, not integer\\ let a is made_up\\ a+1}`);
+    expect(prog.prelude).toContain('a = sp.Symbol("a")');
+    expect(prog.statements[0].error).toContain('conflicting assumptions');
+    expect(prog.statements[1].error).toContain('unknown Symbol assumption');
+    expect(prog.statements[2].code).toBe(F('a + 1'));
+    expect(calc('let I_2 is real').statements[0].error).toContain('unassigned scalar symbol');
+  });
+
   it('declares set-membership assumptions on the symbol def', () => {
-    const prog = calc('x\\in\\mathbb{R}');
-    expect(prog.statements[0].code).toBe(F('sp.Contains(x, sp.S.Reals)'));
+    const prog = calc('let x\\in\\mathbb{R}');
+    expect(prog.statements[0]).toMatchObject({ code: '', silent: true });
     expect(prog.prelude).toContain('x = sp.Symbol("x", real=True)');
     // \notin asserts non-membership — it must NOT add the assumption.
     const neg = calc('x\\notin\\mathbb{R}');
@@ -164,8 +232,8 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
       F('sp.Not(sp.Contains(x, sp.S.Reals))'),
     );
     expect(neg.prelude).toContain('x = sp.Symbol("x")');
-    expect(calc('k\\in\\mathbb{N}').statements[0].code).toBe(
-      F('sp.Contains(k, sp.S.Naturals0)'),
+    expect(calc('let k\\in\\mathbb{N}').prelude).toContain(
+      'k = sp.Symbol("k", integer=True, nonnegative=True)',
     );
   });
 
@@ -182,13 +250,9 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
     expect(calc('x\\equiv1\\mod2').statements[0].code).toBe(
       F('sp.Eq(sp.Mod(x, 2), 1)'),
     );
-    // An interval-membership asserts the member's domain in a
-    // `with assuming(...)` wrapper — the set itself stays the display.
-    const mem = calc('x\\in\\left[0,\\infty\\right)');
-    expect(mem.statements[0].code).toContain('with sp.assuming');
-    expect(mem.statements[0].code).toContain(
-      F('sp.Contains(x, sp.Interval(0, sp.oo, right_open=True))'),
-    );
+    const mem = calc('let x\\in\\left[0,\\infty\\right)');
+    expect(mem.prelude).toContain('x = sp.Symbol("x", real=True)');
+    expect(mem.statements[0]).toMatchObject({ code: '', silent: true });
   });
 
   it('reads a bare i as the imaginary unit, except bound operator vars', () => {
@@ -196,16 +260,17 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
     expect(calc('i^{2}').statements[0].code).toBe(F('sp.I**2'));
     // The index is bound by the operator — it stays a plain symbol.
     expect(calc('\\sum_{i=0}^{n}i').statements[0].code).toBe(
-      F('sp.summation(_i, (_i, 0, n))'),
+      withDummies('sp.summation(_i, (_i, 0, n))', 'i'),
     );
   });
 
   it('uses mangled names for summation and finite extrema', () => {
-    const prog = calc(String.raw`\displaylines{\sum_{i=1}^{10}i^2\\\min_{i=1}^{3}2\\\min_{j=1}^{3}j^{2}}`);
-    expect(prog.prelude.at(-1)).toBe('_i = sp.Dummy("i")');
+    const prog = calc(String.raw`\displaylines{7\\ \sum_{i=1}^{10}i^2\\\min_{i=1}^{3}2\\\min_{j=1}^{3}j^{2}}`);
+    expect(prog.prelude.some((line) => line.includes(' = sp.Dummy('))).toBe(false);
     expect(prog.prelude.some((line) => /^[ij] = /.test(line))).toBe(false);
     expect(prog.statements.map((s) => s.code)).toEqual([
-      F('sp.summation(_i**2, (_i, 1, 10))'),
+      F('7'),
+      withDummies('sp.summation(_i**2, (_i, 1, 10))', 'i'),
       F('2'),
       F('sp.Min(*[_j**2 for _j in sp.Range(1, 4)])'),
     ]);
@@ -221,7 +286,7 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
   it('strips \\limits so \\sum\\limits parses', () => {
     const prog = calc('\\sum\\limits_{i=1}^{n}i');
     expect(prog.issues.filter((i) => i.severity === 'error')).toEqual([]);
-    expect(prog.statements[0].code).toBe(F('sp.summation(_i, (_i, 1, n))'));
+    expect(prog.statements[0].code).toBe(withDummies('sp.summation(_i, (_i, 1, n))', 'i'));
   });
 
   it('flags half-empty bounds on sums like integrals', () => {
@@ -249,7 +314,7 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
 
   it('emits \\min_{x} f as sp.minimum over the variable', () => {
     expect(calc('\\min_{x}x^{2}').statements[0].code).toBe(
-      F('sp.minimum(_x**2, _x)'),
+      withDummies('sp.minimum(_x**2, _x)', 'x'),
     );
   });
 
@@ -298,7 +363,7 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
     // pair binds the outermost sign.
     expect(
       calc('\\int_{0}^{1}\\int_{0}^{x}y\\text{d}y\\text{d}x').statements[0].code,
-    ).toBe(F('sp.integrate(sp.integrate(_y, (_y, 0, _x)), (_x, 0, 1))'));
+    ).toBe(withDummies('sp.integrate(sp.integrate(_y, (_y, 0, _x)), (_x, 0, 1))', 'x', 'y'));
   });
 
   it('folds multiple differentials on one sign into an iterated integral', () => {
@@ -513,7 +578,7 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
   });
 
   it('gives \\mathbb{C} membership a complex=True assumption', () => {
-    expect(calc('x\\in\\mathbb{C}').prelude).toContain(
+    expect(calc('let x\\in\\mathbb{C}').prelude).toContain(
       'x = sp.Symbol("x", complex=True)',
     );
   });
@@ -902,10 +967,10 @@ describe('compileCellsForCalc (worksheet cells share one scope)', () => {
     ]);
     expect(prog.cells).toHaveLength(2);
     expect(prog.cells[0].defs).toEqual([
-      'x = globals().setdefault("x", sp.Symbol("x"))',
+      'x = sp.Symbol("x")',
     ]);
     expect(prog.cells[1].defs).toEqual([
-      'y = globals().setdefault("y", sp.Symbol("y"))',
+      'y = sp.Symbol("y")',
     ]);
     expect(prog.cells[0].statements).toEqual([
       { code: F('x + 1') },
@@ -962,7 +1027,7 @@ describe('compileCellsForCalc (worksheet cells share one scope)', () => {
     // and g gets its own decl there.
     const prog = calcAll('g(4)', '\\text{def} g(x) = 2x');
     expect(prog.cells[0].defs).toEqual([
-      'g = globals().setdefault("g", sp.Symbol("g"))',
+      'g = sp.Symbol("g")',
     ]);
     expect(prog.cells[0].statements[0].code).toBe(F('g * 4'));
   });
@@ -970,7 +1035,7 @@ describe('compileCellsForCalc (worksheet cells share one scope)', () => {
   it('declares a name in the first cell that needs it, not twice', () => {
     const prog = calcAll('x+1', 'x+2');
     expect(prog.cells[0].defs).toEqual([
-      'x = globals().setdefault("x", sp.Symbol("x"))',
+      'x = sp.Symbol("x")',
     ]);
     expect(prog.cells[1].defs).toEqual([]);
     expect(prog.cells[1].statements[0].code).toBe(F('x + 2'));
@@ -1004,7 +1069,7 @@ describe('compileCellsForCalc (worksheet cells share one scope)', () => {
     it('gradients a coordinate symbol bound above to (1, 0, 0)', () => {
       const prog = calcAll('x + y', '\\nabla x');
       expect(prog.cells[1].defs).toEqual([
-        'z = globals().setdefault("z", sp.Symbol("z"))',
+        'z = sp.Symbol("z")',
       ]);
       expect(prog.cells[1].statements).toEqual([
         {
@@ -1936,7 +2001,7 @@ describe('calculator import-* mode (from sympy import *)', () => {
     const prog = calcAllStar('a = 5', 'a + 1');
     expect(prog.cells[0].statements).toEqual([
       {
-        code: `if "a" in globals(): raise NameError("math binding is immutable: a")\na = Integer(5)\n${F('Eq(Symbol("a"), a)')}`,
+        code: `a = Integer(5)\n${F('Eq(Symbol("a"), a)')}`,
       },
     ]);
     expect(prog.cells[1].statements).toEqual([

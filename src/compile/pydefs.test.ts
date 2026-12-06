@@ -185,8 +185,8 @@ describe('python-def calls in math cells', () => {
       importAll: false,
     });
     expect(out.cells[0].defs).toEqual([
-      'x = globals().setdefault("x", sp.Symbol("x"))',
-      'relu = globals().setdefault("relu", sp.Function("relu"))',
+      'x = sp.Symbol("x")',
+      'relu = sp.Function("relu")',
     ]);
     expect(
       out.cells[0].issues.some((i) => i.message.includes('unknown head')),
@@ -203,9 +203,10 @@ describe('python-def calls in math cells', () => {
         py(code),
         math('\\mathrm{ghost}(2)'),
       ], { importAll: false });
-      expect(out.cells[1].defs).toContain(
-        'ghost = globals().setdefault("ghost", sp.Function("ghost"))',
-      );
+      expect(out.cells[1].defs).toEqual([
+        'if "ghost" in globals(): raise NameError("math binding is immutable: ghost")',
+        'ghost = sp.Function("ghost")',
+      ]);
     }
   });
 

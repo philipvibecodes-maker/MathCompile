@@ -197,7 +197,7 @@ flags an error, so write `\cdot` or juxtapose for scalar products.
 `\nabla \cdot F` and `\nabla \times F` differentiate a
 concrete vector field (`[x^2, y, z]`); on an opaque name they flag
 rather than guess. A symbolic vector operand is declared with
-`u \in \mathbb{R}^{3\times1}`; a list- or matrix-bound name already
+`let u \in \mathbb{R}^{3\times1}`; a list- or matrix-bound name already
 counts as one.
 
 For an upright operator name that isn't built in, `\operatorname{…}`
@@ -261,9 +261,28 @@ as a command; use one of these instead.
 | Indexed union / intersection | `\bigcup` `\bigcap`, then `_{i=1}^{n}` | \(\bigcup_{i=1}^{n} A_i\), \(\bigcap_{i=1}^{n} A_i\) |
 | Interval | `(a,b)`, `[a,b)`, `[a,b]` | \((a,b)\), \([a,b)\), \([a,b]\) — parens/brackets auto-pair |
 
-These compile to real SymPy sets: `x \in \mathbb{R}` puts `real=True`
-on `x`'s symbol (likewise `\Z` → integer, `\Q` → rational, `\C` →
-complex), `\cup` / `\cap` / `\setminus` become `Union` /
+Type `let` in Smart mode or enter `\let` to declare an assumption. For
+example, `let a > 0` makes `a` positive. Assumptions affect later calculations
+without producing an answer row. Sign assumptions use `>`, `>=`,
+`<`, or `<=` with zero. A bare `a > 0` evaluates as a Boolean expression.
+Use `let x \in \mathbb{R}` to declare a real symbol or `let x \in \mathbb{Z}`
+for an integer. Bare membership evaluates as a set test.
+
+For other SymPy symbol assumptions, type `let a`, open a `\text` block,
+and enter `is integer, not negative`. The LaTeX is
+`\text{let} a\text{is integer, not negative}`. Separate properties with
+commas. Use `not negative` or `negative=False` to set a property false.
+SymPy infers related properties and reports inconsistent combinations.
+
+Supported properties are `algebraic`, `antihermitian`, `commutative`,
+`complex`, `composite`, `even`, `extended_negative`, `extended_nonnegative`,
+`extended_nonpositive`, `extended_nonzero`, `extended_positive`,
+`extended_real`, `finite`, `hermitian`, `imaginary`, `infinite`,
+`integer`, `irrational`, `negative`, `noninteger`, `nonnegative`,
+`nonpositive`, `nonzero`, `odd`, `polar`, `positive`, `prime`,
+`rational`, `real`, `transcendental`, and `zero`.
+
+These compile to real SymPy sets. `\cup` / `\cap` / `\setminus` become `Union` /
 `Intersection` / `Complement`, `\{1,2,3\}` a `FiniteSet`,
 `\{x \mid p(x)\}` a `ConditionSet`, and
 `\{f(x) \mid x \in D\}` an `ImageSet`. `A \subseteq B` needs concrete
@@ -459,9 +478,10 @@ cell list appends one, and the palette's *Insert Python cell below*,
 *Convert cell to Python*, and *Convert cell to math* do the same in
 place (converting keeps the source text).
 
-- Python cells run in the same shared namespace as the math cells, in
-  worksheet order — `import`, assignments, and `def`s above are in
-  scope below.
+- Python cells run in the same shared namespace as math cells, in
+  worksheet order. A math declaration reports an error if its name is
+  already bound in that namespace. This includes an implicit declaration
+  such as `a` in `a + 1` after a Python cell assigns `a`.
 - The last expression line of a cell echoes as its result row, like a
   REPL. `def` blocks and `name = lambda` binds are definitions — they
   never echo, so a defs-only cell evaluates silently.

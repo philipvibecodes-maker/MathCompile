@@ -16,7 +16,7 @@ type BindingKind = 'symbol' | 'function' | 'matrix' | 'value' | 'definedFunction
 export class Scope {
   needsPiecewise = false;
   hasPython = false;
-  readonly operatorSymbols = new Map<string, string>();
+  readonly operatorSymbols: [ident: string, name: string][] = [];
   private operatorLocals = new Map<string, string>();
 
   isLocal(name: string): boolean {
@@ -43,10 +43,8 @@ export class Scope {
   private readonly definitions: Set<string>;
   private readonly statementReferences = new Set<string>();
   readonly bindings = new Map<string, BindingKind>();
-  /** Calculator worksheet programs execute after arbitrary verbatim Python
-   * cells and therefore reuse/check the live globals. Standalone exports do
-   * not have a preceding shared runtime. */
-  readonly sharedRuntime: boolean;
+  /** Calculator code may encounter bindings created by worksheet Python. */
+  readonly hasPythonCells: boolean;
 
   beginStatement(): void {
     this.statementReferences.clear();
@@ -286,10 +284,10 @@ export class Scope {
     plotTarget: 'calc' | 'python' = 'calc',
     pyFns: Map<string, PyFnEntry> = new Map(),
     definitions: Set<string> = new Set(),
-    sharedRuntime = false,
+    hasPythonCells = false,
   ) {
     this.definitions = definitions;
-    this.sharedRuntime = sharedRuntime;
+    this.hasPythonCells = hasPythonCells;
     this.qualified = qualified;
     this.plotTarget = plotTarget;
     this.decls = { declared, declaredFns, defined: new Set() };
@@ -558,7 +556,7 @@ export class Scope {
   }
 
   /** Bind mangled index names for an operator body. Symbolic indices are
-   * emitted as cell declarations. Iteration targets use Python's own scope. */
+   * declared immediately before their statement. Iteration targets use Python's own scope. */
   withIndices<T>(vars: readonly string[], fn: () => T, declareSymbols = false): T {
     if (vars.length === 0) return fn();
     this.validateBinders(vars);
@@ -580,7 +578,7 @@ export class Scope {
       locals.set(name, ident);
       if (declareSymbols) {
         this.occupied.add(ident);
-        this.operatorSymbols.set(ident, name);
+        this.operatorSymbols.push([ident, name]);
       }
     }
     this.emit.lambdaBound = new Set([...savedBound, ...vars]);
@@ -611,12 +609,12 @@ export class Scope {
       const kind = this.bindings.get(name);
       if (this.isLocal(name) || name === 'e' || this.hasPython || (kind !== undefined && kind !== 'symbol') ||
           (!reuseOperator && this.kinds.assumptions.has(name)) || this.kinds.matrixDims.has(name) || this.py.fns.has(name)) {
-        const key = `_mc_bound_${this.cell}_${this.operatorSymbols.size}`;
+        const key = `_mc_bound_${this.cell}_${this.operatorSymbols.length}`;
         let ident = key;
         while (this.occupied.has(ident)) ident += '_';
         this.occupied.add(ident);
         this.operatorLocals.set(name, ident);
-        this.operatorSymbols.set(ident, name);
+        this.operatorSymbols.push([ident, name]);
       }
     }
     this.emit.lambdaBound = new Set([...saved, ...vars]);
