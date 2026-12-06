@@ -1,5 +1,6 @@
+import { namedApplication } from './statements';
 import type { NormalizeCtx } from './context';
-import { delimiterArgs, head, isArray, isDelimiterGroup, isString, isSymbolString } from './shapes';
+import { head, isArray, isString, isSymbolString } from './shapes';
 import type { MathJson } from './types';
 
 const solveItems = (n: MathJson | undefined): MathJson[] => {
@@ -25,18 +26,10 @@ const depSpecOf = (
   n: MathJson,
 ): { name: string; vars: string[] } | null => {
   if (isSymbolString(n)) return { name: n, vars: [] };
-  if (
-    isArray(n) &&
-    head(n) === 'InvisibleOperator' &&
-    n.length === 3 &&
-    isSymbolString(n[1]) &&
-    isDelimiterGroup(n[2])
-  ) {
-    const args = delimiterArgs(n[2]);
-    if (args.length > 0 && args.every(isSymbolString))
-      return { name: n[1], vars: args as string[] };
-  }
-  return null;
+  const call = namedApplication(n);
+  return call && call.args.length > 0 && call.args.every(isSymbolString)
+    ? { name: call.name, vars: call.args }
+    : null;
 };
 
 // The evidence a node gives that `name` is a dependent variable:
@@ -167,13 +160,8 @@ const icShapeOf = (
     return { name: fn, order, pt, rhs: n[2] };
   };
   const lhs = n[1];
-  if (
-    isArray(lhs) &&
-    head(lhs) === 'InvisibleOperator' &&
-    lhs.length === 3 &&
-    isDelimiterGroup(lhs[2])
-  )
-    return atPt(lhs[1], delimiterArgs(lhs[2]), 'Nothing');
+  const call = namedApplication(lhs);
+  if (call) return atPt(call.name, call.args, 'Nothing');
   if (
     isArray(lhs) &&
     head(lhs) === 'Apply' &&

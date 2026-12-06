@@ -18,6 +18,7 @@ import {
   isParenTuple,
   isSpacing,
   isString,
+  isSymbolString,
   isUnexpectedCommand,
   paramName,
   unquote,
@@ -883,6 +884,9 @@ export const NORMALIZE_RULES: NormalizeRule[] = [
         ctx.issue('note', 'complex subscript — showing the base');
         return ctx.norm(node[1]);
       }
+      if (isSymbolString(node[1]) &&
+          (typeof node[2] === 'number' || /^[a-zA-Z0-9]$/.test(sub)))
+        return `${base}_${sub}`;
       return `${base}_{${sub}}`;
     },
   },
@@ -993,6 +997,17 @@ export const NORMALIZE_RULES: NormalizeRule[] = [
         ],
       ],
     ],
+  },
+  {
+    name: 'assign-sign-subscript',
+    why: 'recover a signed subscript from the parser’s function-shaped assignment',
+    when: (h, node) => h === 'Assign' && (node[1] === 'Subminus' || node[1] === 'Subplus') &&
+      isArray(node[2]) && head(node[2]) === 'Function' &&
+      node[2].length === 3 && isSymbolString(node[2][2]),
+    rewrite: (node, ctx) => {
+      const fn = node[2] as MathJson[];
+      return ['Assign', ctx.norm([node[1], fn[2]]), ctx.norm(fn[1])];
+    },
   },
   {
     name: 'assign-chain',
