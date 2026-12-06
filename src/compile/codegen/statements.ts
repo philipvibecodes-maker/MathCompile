@@ -494,7 +494,7 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
           ? `, ${targets[0]}`
           : `, [${targets.join(', ')}]`;
     const icNodes = isHead(node[3], 'List') ? node[3].slice(1) : [];
-    const icTexts: string[] = [];
+    const icEntries: [string, string][] = [];
     for (const ic of icNodes) {
       if (!isArr(ic) || headOf(ic) !== 'IC' || !isStr(ic[1])) continue;
       const ident =
@@ -503,25 +503,31 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
       const rhs = emitter.emit(ic[4]);
       const order = ic[2];
       if (order === 'Nothing' || order === undefined) {
-        icTexts.push(`${ident}(${pt}): ${rhs}`);
+        icEntries.push([`${ident}(${pt})`, rhs]);
       } else {
         // `f^{(k)}(pt)=rhs` — the derivative is in the unknown's first
         // variable, evaluated at the point.
-        const v0 = specIvars.get(ic[1])?.[0] ?? 'x';
-        icTexts.push(
-          `${sp}diff(${ident}(${v0}), ${v0}, ${emitter.emit(order)}).subs(${v0}, ${pt}): ${rhs}`,
-        );
+        const v0 = emitter.emit(specIvars.get(ic[1])?.[0] ?? 'x');
+        icEntries.push([
+          `${sp}diff(${ident}(${v0}), ${v0}, ${emitter.emit(order)}).subs(${v0}, ${pt})`, rhs,
+        ]);
       }
     }
-    if (h === 'PDESolve' && icTexts.length > 0) {
+    if (h === 'PDESolve' && icEntries.length > 0) {
       emitter.scope.flag(
         'note',
         'pdsolve takes no boundary/initial conditions — the equation is solved without them',
       );
-      icTexts.length = 0;
+      icEntries.length = 0;
     }
-    const icsText =
-      icTexts.length === 0 ? '' : `, ics={${icTexts.join(', ')}}`;
+    let icsText = '';
+    if (icEntries.length === 1) {
+      const [[key, value]] = icEntries;
+      icsText = `, ics={${key}: ${value}}`;
+    } else if (icEntries.length > 1) {
+      emitter.scope.needsInitialConditions = true;
+      icsText = `, ics=_mc_initial_conditions([${icEntries.map(([key, value]) => `(${key}, ${value})`).join(', ')}])`;
+    }
     return { lines: [`${sp}${fn}(${eqText}${targetText}${icsText})`] };
   }
   // `\python{ ... }` — verbatim user source. Python is never split,

@@ -15,6 +15,7 @@ type BindingKind = 'symbol' | 'function' | 'matrix' | 'value' | 'definedFunction
 
 export class Scope {
   needsPiecewise = false;
+  needsInitialConditions = false;
   hasPython = false;
   readonly operatorSymbols: [ident: string, name: string][] = [];
   private operatorLocals = new Map<string, string>();

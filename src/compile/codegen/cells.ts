@@ -36,6 +36,7 @@ function cellBody(ir: MathJson, scope: Scope): CellBody {
   const emitter = new Emitter(scope);
   const sp = scope.qualified ? 'sp.' : '';
   scope.needsPiecewise = false;
+  scope.needsInitialConditions = false;
   const preDefined = new Set(scope.decls.defined);
   // Reserve the cell's own names (and worksheet Assign/Def targets) so
   // constants of integration start at the first free capital.
@@ -170,6 +171,18 @@ function cellBody(ir: MathJson, scope: Scope): CellBody {
       '            break',
       '        pieces.append((expression(), cond))',
       `    return ${sp}Piecewise(*pieces) if pieces else ${sp}nan`,
+    ].join('\n'));
+
+  if (scope.needsInitialConditions)
+    defs.push([
+      'def _mc_initial_conditions(entries):',
+      '    conditions = {}',
+      '    for key, value in entries:',
+      `        key = ${sp}simplify(key)`,
+      `        if key in conditions and ${sp}simplify(conditions[key] - value) != 0:`,
+      '            raise ValueError("incompatible initial conditions")',
+      '        conditions[key] = value',
+      '    return conditions',
     ].join('\n'));
 
   return { defs, parts, newNames };
