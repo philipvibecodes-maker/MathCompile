@@ -140,9 +140,14 @@ export class Emitter {
         return isStr(node[1]) && !this.scope.isLocal(node[1]) && this.scope.emit.matrixFns.has(node[1]) &&
           !this.scope.emit.abstractMatrixFns.has(node[1]);
       }
+      case 'Power':
+        // Negative exponents use SymPy's explicit Pow constructor, which
+        // retains a MatPow even when the operand is a concrete Matrix.
+        if (isHead(node[2], 'Negate') || (isNum(node[2]) && numText(node[2]).startsWith('-')))
+          return false;
+        return this.concreteMatrix(node[1]);
       case 'Multiply':
       case 'Divide':
-      case 'Power':
         return operands.some((a) => this.listVector(a) || this.concreteMatrix(a)) &&
           operands.every((a) => !this.matrixValued(a, true) || this.concreteMatrix(a));
       case 'CircleTimes':

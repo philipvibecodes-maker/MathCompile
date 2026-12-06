@@ -87,3 +87,8 @@ it.each([
 ])('uses plot bindings in %s', (source, expected) => {
   expect(compileWorksheet(cells(source), 'python').program).toContain(expected);
 });
+
+it.each(['A^T', 'A^{-1}', String.raw`A^\dagger`])('supports concrete-only methods after assigning %s', (value) => {
+  const result = compileCellsForCalc(cells(`A=${matrix}`, `B=${value}`, String.raw`\mathrm{rank}(B)`));
+  expect(result.cells[2].statements[0]?.code).toMatch(/\(B\)(?:\.as_explicit\(\))?\.rank\(\)/);
+});

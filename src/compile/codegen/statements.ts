@@ -325,7 +325,8 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
     const colonParams = node[3].slice(2).filter(isStr);
     if (emitter.scope.errorCount > before) return { lines: [] };
     emitter.scope.claimFunction(name, colonParams);
-    emitter.scope.withBoundOnly(colonParams, () => recordMatrixReturn(emitter, name, node[3][1]));
+    const body = node[3][1];
+    emitter.scope.withBoundOnly(colonParams, () => recordMatrixReturn(emitter, name, body));
     emitter.scope.commitDefinitions([name]);
     return {
       lines: guardedBinding(
