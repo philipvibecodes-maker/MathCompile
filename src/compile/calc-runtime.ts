@@ -145,12 +145,12 @@ export const CALC_RUNTIME_PY = `def clean_and_simplify(val, ans_var=None, layout
 
     def mc_span(vecs):
         """A basis result (nullspace/columnspace) displays as the span
-        it generates — an empty basis is the trivial space \\varnothing.
+        it generates — an empty basis spans the zero subspace.
         Non-list results pass through (they weren't a basis)."""
         if not isinstance(vecs, (list, tuple)):
             return vecs
         if len(vecs) == 0:
-            return McTex(r'\\varnothing')
+            return McTex(r'\\mathrm{span}\\left\\{\\right\\}')
         inner = ',\\ '.join(mc_tex(v) for v in vecs)
         return McTex(r'\\mathrm{span}\\left\\{ ' + inner + r' \\right\\}')
 
@@ -179,6 +179,28 @@ export const CALC_RUNTIME_PY = `def clean_and_simplify(val, ans_var=None, layout
     if ans_var is not None:
         out = mc_answers(ans_var, out)
     return out
+
+
+def _mc_solve(equations, var=None, infer=False):
+    # solve([]) and solve(False) both return [], which loses the distinction
+    # between no constraints and an inconsistent system.
+    equations = equations if isinstance(equations, list) else [equations]
+    constraints = [sp.simplify(eq) for eq in equations]
+    if any(eq is sp.false for eq in constraints):
+        return clean_and_simplify(sp.S.EmptySet, var)
+    if all(eq is sp.true or eq == 0 for eq in constraints):
+        def domain(symbol):
+            for assumption, values in (
+                ('integer', sp.S.Integers), ('rational', sp.S.Rationals), ('real', sp.S.Reals),
+            ):
+                if getattr(symbol, 'is_' + assumption, False):
+                    return values
+            return sp.S.Complexes
+
+        values = sp.ProductSet(*(domain(v) for v in var)) if isinstance(var, sp.Tuple) else domain(var)
+        return clean_and_simplify(values, var)
+    sol = sp.solve(equations) if infer or var is None else sp.solve(equations, var)
+    return clean_and_simplify(sol, var)
 
 
 def _mc_plot(value, domain=None):  # plot marker

@@ -389,14 +389,17 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
     // explicit solve vars, or the `\text{for}` domain variable.
     let dispVars = varNames;
     let call: string;
+    let setSolve = false;
     const domain = node[3];
     let rd: [string, string] | undefined;
     if (domain !== undefined) {
       // `eq \text{ for } x \in S` / `x > a` — solveset over the domain.
       if (isHead(domain, 'Element') && isVariableName(domain[1])) {
+        setSolve = true;
         call = `${sp}solveset(${eqText}, ${emitter.emit(domain[1])}, domain=${emitter.emit(domain[2])})`;
         if (dispVars.length === 0) dispVars = [domain[1]];
       } else if ((rd = emitter.relationalDomain(domain, varNames.length === 1 ? varNames[0] : undefined)) !== undefined) {
+        setSolve = true;
         call = `${sp}solveset(${eqText}, ${emitter.emit(rd[1])}, domain=${rd[0]})`;
         if (dispVars.length === 0) dispVars = [rd[1]];
       } else if (isStr(domain)) {
@@ -443,7 +446,9 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
       lines: [call],
       // Calculator rows show the answer as `x = a1, a2, …` — the calc
       // line carries the solve var as clean_and_simplify's second arg.
-      calcLines: [`clean_and_simplify(${call}, ${varExpr})`],
+      calcLines: [setSolve
+        ? `clean_and_simplify(${call}, ${varExpr})`
+        : `_mc_solve(${eqText}, ${varExpr}${varNames.length === 0 && !isStr(domain) ? ', infer=True' : ''})`],
     };
   }
   if (h === 'DSolve' || h === 'PDESolve') {
