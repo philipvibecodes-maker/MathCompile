@@ -244,7 +244,10 @@ export function emitFunction(
         const rawParams = args.slice(1).map((p) => (isStr(p) ? p : 'x'));
         return emitter.scope.withLambdaBound(rawParams, () => {
           const params = rawParams.map((p) => emitter.sym(p));
-          const body = emitter.emit(args[0]);
+          const expression = emitter.emit(args[0]);
+          const body = isHead(args[0], 'List') || isHead(args[0], 'Tuple')
+            ? `${emitter.sp}Matrix(${expression})`
+            : expression;
           const sig = params.length === 1 ? params[0] : `(${params.join(', ')})`;
           return [`${emitter.sp}Lambda(${sig}, ${body})`, PREC_LOW];
         });

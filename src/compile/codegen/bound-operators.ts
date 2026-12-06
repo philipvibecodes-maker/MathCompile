@@ -6,7 +6,7 @@ import { freeNames, firstFreeCapital } from './analysis';
 import { PREC_ADD, PREC_ATOM } from './precedence';
 
 interface BoundOperatorEmitter extends ExpressionEmitter {
-  matrixShape(node: MathJson | undefined): string | null;
+  matrixShape(node: MathJson | undefined, emitted: string): string | null;
 }
 
 type BoundOperator = 'Integrate' | 'Sum' | 'Product' | 'BigUnion' | 'BigIntersection' | 'Limit';
@@ -28,9 +28,9 @@ export function emitBoundOperator(
         // an inner constant integrates into a real term (`∬f dx dy` ->
         // F + C·y + D). The emitted program nests integrate() calls so
         // each level's constant is visible.
-        const constTerm = () => {
+        const constTerm = (bodyText: string) => {
           const c = firstFreeCapital(emitter.scope.emit.constNames);
-          const shape = emitter.matrixShape(body);
+          const shape = emitter.matrixShape(body, bodyText);
           return shape
             ? `${emitter.sp}MatrixSymbol(${JSON.stringify(c)}, ${shape})`
             : `${emitter.sp}Symbol(${JSON.stringify(c)})`;
@@ -187,9 +187,10 @@ export function emitBoundOperator(
             // Indefinite: a nested call per level so each `+ C`
             // integrates through — `integrate(f, x, y) + C` would show
             // one constant where the antiderivative has one per level.
-            let acc = `${emitter.sp}integrate(${emitter.emit(body)}, ${emitter.emit(vars[0])}) + ${constTerm()}`;
+            const bodyText = emitter.emit(body);
+            let acc = `${emitter.sp}integrate(${bodyText}, ${emitter.emit(vars[0])}) + ${constTerm(bodyText)}`;
             for (const w of vars.slice(1))
-              acc = `${emitter.sp}integrate(${acc}, ${emitter.emit(w)}) + ${constTerm()}`;
+              acc = `${emitter.sp}integrate(${acc}, ${emitter.emit(w)}) + ${constTerm(bodyText)}`;
             return [acc, PREC_ADD];
           }
           if (hasLo)
@@ -203,8 +204,9 @@ export function emitBoundOperator(
           // `(x**2/2 + C)**2`) or inside an outer integrand. A matrix
           // integrand's constant is a matrix too — `Matrix + Symbol`
           // raises TypeError, so emit a same-shape MatrixSymbol.
-          const indefinite = `${emitter.sp}integrate(${emitter.emit(body)}, ${emitter.emit(v)})`;
-          return [`${indefinite} + ${constTerm()}`, PREC_ADD];
+          const bodyText = emitter.emit(body);
+          const indefinite = `${emitter.sp}integrate(${bodyText}, ${emitter.emit(v)})`;
+          return [`${indefinite} + ${constTerm(bodyText)}`, PREC_ADD];
         };
         const vars = isStr(v) ? [v, ...extraVars] : [];
         return missing(lo) || missing(hi)

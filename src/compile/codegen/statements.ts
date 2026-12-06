@@ -4,7 +4,7 @@ import type { Scope } from './scope';
 import type { StatementOut } from './types';
 import { isArr, isStr, isHead, headOf } from './nodes';
 import { isVariableName, freeNames, isIntExpr } from './analysis';
-import { emitPlotPython, plotDomainBounds } from './plotting';
+import { emitPlotPython, plotComponents, plotDomainBounds, plotVariables } from './plotting';
 
 interface StatementEmitter {
   scope: Scope;
@@ -12,6 +12,7 @@ interface StatementEmitter {
   emitAssumption(node: MathJson): StatementOut;
   emitSymbolProperties(name: MathJson, properties: MathJson): StatementOut;
   isSympyScalar(node: MathJson | undefined): boolean;
+  concreteMatrix(node: MathJson | undefined): boolean;
   matrixValued(node: MathJson | undefined, minted?: boolean): boolean;
   isSetish(node: MathJson | undefined): boolean;
   isFiniteSet(node: MathJson | undefined): boolean;
@@ -87,6 +88,17 @@ const guardedBinding = (
     ? [immutableGuard(pairs), ...lines]
     : lines;
 
+function recordMatrixReturn(emitter: StatementEmitter, name: string, body: MathJson): void {
+  const sequence = isHead(body, 'List') || isHead(body, 'Tuple');
+  const literal = sequence || isHead(body, 'Matrix');
+  if (sequence || emitter.matrixValued(body, true))
+    emitter.scope.noteMatrixReturn(
+      name,
+      sequence || emitter.concreteMatrix(body),
+      literal ? plotComponents(body)?.length : undefined,
+    );
+}
+
 export function emitStatement(node: MathJson, emitter: StatementEmitter): StatementOut {
   const sp = emitter.scope.qualified ? 'sp.' : '';
   if (!isArr(node)) return emitExprStatement(node, emitter);
@@ -98,27 +110,56 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
     // then marks `x` bound for later statements/cells.
     const before = emitter.scope.errorCount;
     const source = node[2];
-    const scalar = emitter.isSympyScalar(source) || isIntExpr(source);
+    const facts = (value: MathJson, text?: string) => {
+      const jacobian = isHead(value, 'TotalD') && text?.includes('.jacobian(') === true;
+      const matrix = jacobian || emitter.matrixValued(value, true);
+      return {
+        matrix,
+        abstract: matrix && !jacobian && !emitter.concreteMatrix(value),
+        list: isHead(value, 'List') || (isStr(value) && emitter.scope.hasKind('listNames', value)),
+        set: emitter.isSetish(value),
+        finite: emitter.isFiniteSet(value),
+        scalar: emitter.isSympyScalar(value) || isIntExpr(value),
+      };
+    };
+    const plotBinding = (value: MathJson) => {
+      if (emitter.scope.plotTarget !== 'python') return undefined;
+      if (isStr(value) && emitter.scope.plotBindings.has(value))
+        return emitter.scope.plotBindings.get(value);
+      const vector = isHead(value, 'Matrix') || isHead(value, 'List') || isHead(value, 'Tuple');
+      return {
+        vars: plotVariables(value, emitter.scope),
+        components: vector ? plotComponents(value)?.length : undefined,
+      };
+    };
     const emitValue = (value: MathJson) => {
       const text = emitter.emit(value);
       return isIntExpr(value) && !emitter.isSympyScalar(value) ? `${sp}Integer(${text})` : text;
     };
     const unpack = isHead(node[1], 'List') && (isHead(source, 'List') || isHead(source, 'Tuple'))
       && node[1].length === source.length ? source.slice(1) : undefined;
-    const unpackScalars = unpack?.map((value) => emitter.isSympyScalar(value) || isIntExpr(value));
-    const rhs = unpack ? `[${unpack.map((value) => emitValue(value)).join(', ')}]` : emitValue(source);
+    const unpackTexts = unpack?.map(emitValue);
+    const rhs = unpackTexts ? `[${unpackTexts.join(', ')}]` : emitValue(source);
     if (emitter.scope.errorCount > before) return { lines: [] };
     // (x, y) = (1, 2) — python tuple-unpack; every member binds.
     if (isHead(node[1], 'List')) {
       const members = node[1].slice(1).filter(isStr);
       if (!emitter.scope.canDefine(members)) return { lines: [] };
+      const kinds = unpack?.map((value, i) => facts(value, unpackTexts?.[i]));
+      const plots = unpack?.map(plotBinding);
       members.forEach((name, i) => {
-        if (unpackScalars?.[i])
-          emitter.scope.bindAssigned(name, { scalar: true, matrix: false, set: false, finite: false, list: false });
+        const plot = plots?.[i];
+        if (plot) emitter.scope.plotBindings.set(name, plot);
+        const kind = kinds?.[i];
+        if (kind) emitter.scope.bindAssigned(name, kind);
         else emitter.scope.markDefined(name);
       });
       emitter.scope.commitDefinitions(members);
       const idents = members.map((m) => emitter.scope.ident(m)).join(', ');
+      const values = members.map((m, i) => {
+        const ident = emitter.scope.ident(m);
+        return kinds?.[i].list ? `${sp}Matrix(${ident})` : ident;
+      });
       return {
         lines: guardedBinding(
           emitter,
@@ -127,51 +168,27 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
         ),
         display: `${sp}Eq(${sp}Tuple(${members
           .map((m) => `${sp}Symbol(${JSON.stringify(m)})`)
-          .join(', ')}), ${sp}Tuple(${members.map((m) => emitter.scope.ident(m)).join(', ')}), evaluate=False)`,
+          .join(', ')}), ${sp}Tuple(${values.join(', ')}), evaluate=False)`,
       };
     }
     const name = isStr(node[1]) ? node[1] : 'result';
     if (!emitter.scope.canDefine([name])) return { lines: [] };
     // `f = x \mapsto body` binds a callable — later `f(…)` call-folds
     // like a def'd name instead of flagging a bound-value call.
-    const lambdaMatrixFn =
-      isStr(node[1]) &&
-      isHead(node[2], 'Function') &&
-      (isHead(node[2][1], 'List') ||
-        isHead(node[2][1], 'Tuple') ||
-        emitter.matrixValued(node[2][1], true));
     const callable = callableParameters(source);
     if (callable !== undefined) emitter.scope.declareFn(name);
-    // Matrix-valued by shape, not by emitted text — `I_2` emits
-    // `sp.eye(2)`, `B = A^T` emits `Transpose`, and Eq(Symbol, <matrix>)
-    // collapses to literal False without evaluate=False. `\nabla` always
-    // emits a Matrix; a multivariate `\D` takes the Jacobian branch —
-    // the emitted text is the ground truth for which one it took.
-    const matrixRhs =
-      emitter.matrixValued(node[2], true) ||
-      (isHead(node[2], 'TotalD') && rhs.includes('.jacobian('));
-    const setRhs = emitter.isSetish(node[2]);
-    const finiteRhs = emitter.isFiniteSet(node[2]);
-    const listRhs =
-      isHead(node[2], 'List') ||
-      (isStr(node[2]) && emitter.scope.kinds.listNames.has(node[2]));
-    if (isStr(node[1]))
-      // One transition: bound + all value-kind sets refreshed + the
-      // name's function residue cleared (see bindAssigned).
-      emitter.scope.bindAssigned(name, {
-        matrix: matrixRhs,
-        set: setRhs,
-        finite: finiteRhs,
-        list: listRhs,
-        scalar,
-      });
+    const value = facts(source, rhs);
+    const plot = plotBinding(source);
+    if (plot) emitter.scope.plotBindings.set(name, plot);
+    if (isStr(node[1])) emitter.scope.bindAssigned(name, value);
     // The lambda's params are the callable's declared signature — after
     // bindAssigned so the record isn't cleared, and kept out of `fnArgs`
     // (which carries observed call-site args that merge across sites).
     // A later `\D f`/`\nabla f` applies f at its own arity.
     if (callable !== undefined) {
       emitter.scope.emit.lambdaParams.set(name, callable);
-      if (lambdaMatrixFn) emitter.scope.emit.matrixFns.add(name);
+      if (isHead(source, 'Function'))
+        emitter.scope.withBoundOnly(callable.filter(isStr), () => recordMatrixReturn(emitter, name, source[1]));
     }
     if (emitter.scope.errorCount > before) return { lines: [] };
     emitter.scope.commitDefinitions([name]);
@@ -187,10 +204,10 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
       display: assignDisplay(
         sp,
         name,
-        listRhs && !matrixRhs
+        value.list && !value.matrix
           ? `${sp}Matrix(${emitter.scope.ident(name)})`
           : emitter.scope.ident(name),
-        matrixRhs || setRhs || listRhs,
+        value.matrix || value.set || value.list,
       ),
     };
   }
@@ -229,7 +246,9 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
     const before = emitter.scope.errorCount;
     const { body, idents } = emitter.scope.withParameters(params, () =>
       emitter.scope.withBoundOnly(params, () => ({
-        body: emitter.emit(node[3]),
+        body: isHead(node[3], 'List') || isHead(node[3], 'Tuple')
+          ? `${sp}Matrix(${emitter.emit(node[3])})`
+          : emitter.emit(node[3]),
         idents: params.map((p) => emitter.scope.ident(p)).join(', '),
       })),
     );
@@ -237,12 +256,7 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
     // Commit signature and return-shape facts only after the body emitted.
     // Failed definitions must not influence later statements.
     emitter.scope.claimFunction(name, params);
-    if (
-      isHead(node[3], 'List') ||
-      isHead(node[3], 'Tuple') ||
-      emitter.scope.withBoundOnly(params, () => emitter.matrixValued(node[3], true))
-    )
-      emitter.scope.emit.matrixFns.add(name);
+    emitter.scope.withBoundOnly(params, () => recordMatrixReturn(emitter, name, node[3]));
     emitter.scope.commitDefinitions([name]);
     // Show only the signature. Re-evaluating the body for presentation can
     // call stateful or numeric-only Python helpers before the user invokes f.
@@ -311,12 +325,7 @@ export function emitStatement(node: MathJson, emitter: StatementEmitter): Statem
     const colonParams = node[3].slice(2).filter(isStr);
     if (emitter.scope.errorCount > before) return { lines: [] };
     emitter.scope.claimFunction(name, colonParams);
-    if (
-      isHead(node[3][1], 'List') ||
-      isHead(node[3][1], 'Tuple') ||
-      emitter.matrixValued(node[3][1], true)
-    )
-      emitter.scope.emit.matrixFns.add(name);
+    emitter.scope.withBoundOnly(colonParams, () => recordMatrixReturn(emitter, name, node[3][1]));
     emitter.scope.commitDefinitions([name]);
     return {
       lines: guardedBinding(

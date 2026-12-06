@@ -28,6 +28,7 @@ import {
   isNum,
   isStr,
   matrixValuedNode,
+  matrixWordResult,
   missingArg,
   numText,
   stripZeroSuffix,
@@ -91,14 +92,15 @@ export class Emitter {
         (!this.scope.isLocal(name) && this.scope.emit.matrixFns.has(name)) ||
         (minted && !this.scope.isLocal(name) && this.scope.bindings.get(name) === 'matrix') ||
         this.identityDim(name) !== null,
+      (value) => this.listVector(value),
     );
   }
 
   /** matrixValued AND every matrix leaf is a `Matrix` literal — the
    * concrete-Matrix methods (`.rank()`, `.norm()`, `.eigenvals()`…)
    * exist there but not on sympy MatrixExpr. */
-  private concreteMatrix(node: MathJson | undefined): boolean {
-    if (isHead(node, 'Matrix') || this.identityDim(node)) return true;
+  concreteMatrix(node: MathJson | undefined): boolean {
+    if (isHead(node, 'Matrix') || isHead(node, 'Gradient') || this.identityDim(node)) return true;
     // A matrix-bound name evaluates to a concrete Matrix — method
     // calls (.inv(), .T, .rref()…) apply to `A + B` compositions too.
     // A matrix-returning function's applied form is concrete likewise
@@ -106,17 +108,22 @@ export class Emitter {
     // abstract path must not claim it).
     if (isStr(node))
       return (
-        this.scope.hasKind('matrixNames', node) ||
-        (!this.scope.isLocal(node) && this.scope.emit.matrixFns.has(node))
+        (this.scope.hasKind('matrixNames', node) && !this.scope.kinds.abstractMatrices.has(node)) ||
+        (!this.scope.isLocal(node) && this.scope.emit.matrixFns.has(node) &&
+          !this.scope.emit.abstractMatrixFns.has(node))
       );
     if (!isArr(node)) return false;
     const operands = node.slice(1) as MathJson[];
     switch (headOf(node)) {
       case 'Add':
-        return operands.every((a) => this.concreteMatrix(a));
+      case 'Subtract':
+        return operands.every((a) => this.listVector(a) || this.concreteMatrix(a));
       case 'Negate':
+        return this.listVector(node[1]) || this.concreteMatrix(node[1]);
       case 'Transpose':
+        return isHead(node[1], 'Matrix') || this.identityDim(node[1]) !== null;
       case 'ConjugateTranspose':
+        return false;
       case 'Inverse':
         return this.concreteMatrix(node[1]);
       case 'D':
@@ -127,12 +134,17 @@ export class Emitter {
         return this.concreteMatrix(node[1]);
       case 'Apply':
       case 'call':
-        // f(…) with f matrix-returning — the def returns a `Matrix`.
-        return isStr(node[1]) && this.scope.emit.matrixFns.has(node[1]);
+      case 'MatrixMethod': {
+        const result = matrixWordResult(node[1]);
+        if (result !== undefined) return result || this.concreteMatrix(node[2]);
+        return isStr(node[1]) && !this.scope.isLocal(node[1]) && this.scope.emit.matrixFns.has(node[1]) &&
+          !this.scope.emit.abstractMatrixFns.has(node[1]);
+      }
       case 'Multiply':
       case 'Divide':
       case 'Power':
-        return operands.some((a) => this.concreteMatrix(a));
+        return operands.some((a) => this.listVector(a) || this.concreteMatrix(a)) &&
+          operands.every((a) => !this.matrixValued(a, true) || this.concreteMatrix(a));
       case 'CircleTimes':
       case 'CirclePlus':
       case 'HadamardProduct':
@@ -152,6 +164,16 @@ export class Emitter {
     }
   }
 
+  private listVector(node: MathJson): boolean {
+    return isHead(node, 'List') || (isStr(node) && this.scope.hasKind('listNames', node));
+  }
+
+  private arithmeticOperand(node: MathJson, precedence: number): string {
+    return this.listVector(node)
+      ? `${this.sp}Matrix(${this.emit(node)})`
+      : this.emit(node, precedence);
+  }
+
   /** Matrix-ness of an operand for the product ops: `t` is the raw
    * emission (class calls like KroneckerProduct/HadamardProduct take
    * it), `abstract` marks MatrixExpr — method-call surfaces
@@ -159,6 +181,7 @@ export class Emitter {
    * `(${t}).as_explicit()` first. null when n isn't matrix-like. */
   private matOperand(
     n: MathJson,
+    precedence = PREC_ATOM,
   ): { t: string; abstract: boolean } | null {
     if (
       isHead(n, 'List') ||
@@ -166,15 +189,22 @@ export class Emitter {
       (isStr(n) && this.scope.hasKind('listNames', n))
     )
       return { t: `${this.sp}Matrix(${this.emit(n)})`, abstract: false };
-    if (isStr(n) && this.scope.hasKind('matrixNames', n))
-      return { t: this.emit(n), abstract: false };
     if (this.identityDim(n))
       return { t: this.emit(n), abstract: false };
     if (this.concreteMatrix(n))
-      return { t: this.emit(n, PREC_ATOM), abstract: false };
+      return { t: this.emit(n, precedence), abstract: false };
     if (this.matrixValued(n, true))
-      return { t: this.emit(n, PREC_ATOM), abstract: true };
+      return { t: this.emit(n, precedence), abstract: true };
     return null;
+  }
+
+  private matrixNorm(node: MathJson): string | null {
+    const operand = this.matOperand(node, PREC_LOW);
+    if (operand === null) return null;
+    if (!operand.abstract) return `(${operand.t}).norm()`;
+    const norm = (text: string) =>
+      `${this.sp}sqrt(${this.sp}Trace(${this.sp}Adjoint(${text}) * ${text}))`;
+    return isStr(node) ? norm(operand.t) : `(lambda _matrix: ${norm('_matrix')})(${operand.t})`;
   }
 
   /** matOperand text for method-call surfaces — .dot() etc. are
@@ -184,17 +214,15 @@ export class Emitter {
     return p === null ? null : p.abstract ? `(${p.t}).as_explicit()` : p.t;
   }
 
-  /** Component count of a vector literal — List length, or a Matrix
-   * node's rows×cols. null for names and opaque expressions. */
-  private vectorLen(n: MathJson): number | null {
-    if (isHead(n, 'List')) return n.length - 1;
-    if (isHead(n, 'Matrix')) {
-      const rows = n.slice(1) as MathJson[];
-      if (rows.length === 0 || !rows.every((r) => isHead(r, 'List')))
-        return null;
-      return rows.length * ((rows[0] as MathJson[]).length - 1);
+  private vectorFieldOperand(node: MathJson, operator: 'curl' | 'divergence'): string | null {
+    const text = this.vectorOperand(node);
+    if (text === null) {
+      this.emit(node);
+      this.scope.flag('error', `${operator} needs a concrete ${operator === 'curl' ? '3-vector field' : 'vector field'}`);
+      return null;
     }
-    return null;
+    this.scope.vectorCalculus.add(operator);
+    return text;
   }
 
   /** The element nodes of a vector literal — a bracket `[x,y,z]` List,
@@ -203,13 +231,17 @@ export class Emitter {
    * flattens too and the caller's arity check rejects it). null for
    * names and opaque expressions — those index as `f[i]`. */
   private vectorEntries(n: MathJson | undefined): MathJson[] | null {
-    if (isHead(n, 'List') || isHead(n, 'Tuple'))
-      return n.slice(1) as MathJson[];
+    if (isHead(n, 'List') || isHead(n, 'Tuple')) {
+      const values = n.slice(1);
+      return values.some((value) => isHead(value, 'List') || isHead(value, 'Tuple')) ? [] : values;
+    }
     if (isHead(n, 'Matrix')) {
       const rows =
         n.length === 2 && isHead(n[1], 'List')
           ? (n[1] as MathJson[]).slice(1)
           : (n.slice(1) as MathJson[]);
+      if (rows.length > 1 && rows.some((row) => isHead(row, 'List') && row.length !== 2))
+        return [];
       if (!rows.every((r) => isHead(r, 'List'))) return rows;
       return (rows as MathJson[]).flatMap(
         (r) => (r as MathJson[]).slice(1),
@@ -223,7 +255,7 @@ export class Emitter {
    * carry them in matrixDims; cell-assigned matrices fall back to
    * `*A.shape` so the dims resolve when the program runs. Non-matrices
    * get null. */
-  matrixShape(node: MathJson | undefined): string | null {
+  matrixShape(node: MathJson | undefined, emitted: string): string | null {
     if (isHead(node, 'Matrix')) {
       const rows =
         node.length === 2 && isHead(node[1], 'List')
@@ -234,11 +266,15 @@ export class Emitter {
       return `${rows.length}, ${cols}`;
     }
     if (isStr(node)) {
+      const identity = this.identityDim(node);
+      if (identity !== null) return `${identity}, ${identity}`;
       const dim = this.scope.isLocal(node) ? undefined : this.scope.kinds.matrixDims.get(node);
       if (dim) return `${dim[0]}, ${dim[1]}`;
       if (this.scope.hasKind('matrixNames', node))
         return `*${this.emit(node)}.shape`;
     }
+    if (this.matrixValued(node, true))
+      return `*(${emitted}).shape`;
     return null;
   }
 
@@ -1014,9 +1050,9 @@ export class Emitter {
           const neg = this.isNegated(a);
           const body = neg
             ? isHead(a, 'Negate')
-              ? this.emit(a[1], i === 0 ? PREC_UNARY : PREC_ADD + 1)
+              ? this.arithmeticOperand(a[1], i === 0 ? PREC_UNARY : PREC_ADD + 1)
               : numText(a).slice(1)
-            : this.emit(a, PREC_ADD);
+            : this.arithmeticOperand(a, PREC_ADD);
           return { neg, body };
         });
         const text = parts
@@ -1033,10 +1069,10 @@ export class Emitter {
         return [text, PREC_ADD];
       }
       case 'Negate':
-        return [`-${this.emit(args[0], PREC_UNARY)}`, PREC_UNARY];
+        return [`-${this.arithmeticOperand(args[0], PREC_UNARY)}`, PREC_UNARY];
       case 'Subtract': // defensive — normalization removes this
         return [
-          `${this.emit(args[0], PREC_ADD)} - ${this.emit(args[1], PREC_ADD + 1)}`,
+          `${this.arithmeticOperand(args[0], PREC_ADD)} - ${this.arithmeticOperand(args[1], PREC_ADD + 1)}`,
           PREC_ADD,
         ];
       case 'Multiply': {
@@ -1097,42 +1133,23 @@ export class Emitter {
         if (isHead(args[0], 'Nabla')) {
           const F = args[1];
           const comps = this.vectorEntries(F);
-          const len = comps?.length ?? this.vectorLen(F);
-          const concrete =
-            comps !== null ||
-            len !== null ||
-            (isStr(F) &&
-              (this.scope.hasKind('listNames', F) ||
-                this.scope.hasKind('matrixNames', F))) ||
-            this.concreteMatrix(F);
-          if (!concrete) {
-            // Emit F so its symbols mint before the flag drops the
-            // statement (the mint lines survive like other flagged cells).
-            this.emit(F);
-            this.scope.flag(
-              'error',
-              'divergence needs a concrete vector field — \\nabla \\cdot F',
-            );
-            return ['None', PREC_ATOM];
+          if (comps === null) {
+            const field = this.vectorFieldOperand(F, 'divergence');
+            if (field === null) return ['None', PREC_ATOM];
+            const coordinates = ['x', 'y', 'z'].map((name) => this.calculusCoordinate(name, false));
+            return [`_mc_divergence(${field}, (${coordinates.join(', ')}))`, PREC_ATOM];
           }
-          // len null (bound names) assumes the usual R^3 field.
-          const n = len ?? 3;
+          const n = comps.length;
           if (n < 2 || n > 3) {
-            this.scope.flag(
-              'error',
-              'divergence needs a 2- or 3-vector field — \\nabla \\cdot F',
-            );
+            this.scope.flag('error', 'divergence needs a 2- or 3-vector field');
             return ['None', PREC_ATOM];
           }
           const c = ['x', 'y', 'z'];
           // Literal vectors emit each component directly — indexing a
           // re-emitted `sp.Matrix([[…]])` per component repeated the
           // whole literal in every term.
-          const f = comps === null ? `(${this.emit(F)})` : null;
           const term = (i: number) =>
-            `${this.sp}diff(${
-              comps === null ? `${f}[${i}]` : this.emit(comps[i])
-            }, ${this.sp}Symbol('${c[i]}'))`;
+            `${this.sp}diff(${this.emit(comps[i])}, ${this.sp}Symbol('${c[i]}'))`;
           return [
             Array.from({ length: n }, (_, i) => term(i)).join(' + '),
             PREC_ADD,
@@ -1292,26 +1309,21 @@ export class Emitter {
         if (isHead(args[0], 'Nabla')) {
           const F = args[1];
           const comps = this.vectorEntries(F);
-          const concrete =
-            (comps !== null && comps.length === 3) ||
-            (isStr(F) && this.scope.hasKind('listNames', F)) ||
-            (isStr(F) && this.scope.hasKind('matrixNames', F)) ||
-            this.concreteMatrix(F);
-          if (!concrete) {
-            this.scope.flag(
-              'error',
-              'curl needs a concrete 3-vector field — \nabla \times F',
-            );
+          if (comps === null) {
+            const field = this.vectorFieldOperand(F, 'curl');
+            if (field === null) return ['None', PREC_ATOM];
+            const coordinates = ['x', 'y', 'z'].map((name) => this.calculusCoordinate(name, false));
+            return [`_mc_curl(${field}, (${coordinates.join(', ')}))`, PREC_ATOM];
+          }
+          if (comps.length !== 3) {
+            this.scope.flag('error', 'curl needs a concrete 3-vector field');
             return ['None', PREC_ATOM];
           }
-          // Emit components in the surrounding worksheet scope.
-          const f = comps === null ? `(${this.emit(F)})` : null;
-          const terms = comps?.map((n) => this.emit(n));
-          const comp = (i: number) => terms === undefined ? `${f}[${i}]` : terms[i];
+          const terms = comps.map((n) => this.emit(n));
           const c = ['x', 'y', 'z'].map((name) => this.calculusCoordinate(name, false));
           // [∂F₃/∂y−∂F₂/∂z, ∂F₁/∂z−∂F₃/∂x, ∂F₂/∂x−∂F₁/∂y]
           const row = (i: number, j: number, k: number, l: number) =>
-            `${this.sp}diff(${comp(i)}, ${c[j]}) - ${this.sp}diff(${comp(k)}, ${c[l]})`;
+            `${this.sp}diff(${terms[i]}, ${c[j]}) - ${this.sp}diff(${terms[k]}, ${c[l]})`;
           return [
             `${this.sp}Matrix([${row(2, 1, 1, 2)}, ${row(0, 2, 2, 0)}, ${row(1, 0, 0, 1)}])`,
             PREC_ATOM,
@@ -1327,22 +1339,7 @@ export class Emitter {
             args.map((a) => this.emit(a, PREC_MUL)).join(' * '),
             PREC_MUL,
           ];
-        const crossArg = (n: MathJson): string | null => {
-          if (
-            isHead(n, 'List') ||
-            isHead(n, 'Tuple') ||
-            (isStr(n) && this.scope.hasKind('listNames', n))
-          )
-            return `${this.sp}Matrix(${this.emit(n)})`;
-          // Bound to a Matrix literal — already concrete.
-          if (isStr(n) && this.scope.hasKind('matrixNames', n))
-            return this.emit(n);
-          if (this.concreteMatrix(n)) return this.emit(n, PREC_ATOM);
-          if (this.matrixValued(n, true))
-            return `(${this.emit(n)}).as_explicit()`;
-          return null;
-        };
-        const texts = args.map(crossArg);
+        const texts = args.map((arg) => this.vectorOperand(arg));
         if (texts.some((t) => t === null)) {
           // \times is never scalar multiplication — emit each operand
           // so its symbols mint before the flag drops the statement
@@ -1374,6 +1371,8 @@ export class Emitter {
         return ['None', PREC_ATOM];
       case 'Divide': {
         const [left, right] = args;
+        if (this.listVector(left))
+          return [`${this.arithmeticOperand(left, PREC_MUL)} / ${this.emit(right, PREC_MUL + 1)}`, PREC_MUL];
         const intLeft = isIntExpr(left);
         const intRight = isIntExpr(right);
         if (intLeft && intRight)
@@ -1666,9 +1665,10 @@ export class Emitter {
         // matrix-valued — |A| of a matrix is its norm, not the
         // elementwise sp.Abs — including a bare name already declared
         // as a matrix elsewhere.
-        if (this.matrixValued(args[0], true))
-          return [`(${this.emit(args[0])}).norm()`, PREC_ATOM];
-        return [`${this.sp}Abs(${this.callArg(args[0])})`, PREC_ATOM];
+        return [
+          this.matrixNorm(args[0]) ?? `${this.sp}Abs(${this.callArg(args[0])})`,
+          PREC_ATOM,
+        ];
       case 'Divides':
         // a \mid b: a divides b.
         return [
@@ -1901,7 +1901,7 @@ export class Emitter {
         // `\mathrm{trace}` (sp.Trace on a bare Symbol raises, the same
         // 'Symbol' has no 'det' crash class).
         if (name === 'Trace' && args.length === 2) {
-          if (isHead(args[1], 'Matrix') || this.matrixRef(args[1]))
+          if ((isHead(args[1], 'Matrix') || this.matrixRef(args[1])) && this.concreteMatrix(args[1]))
             return [`(${this.emit(args[1])}).trace()`, PREC_ATOM];
           return [
             `${this.sp}Trace(${this.matrixArg(args[1], '\\operatorname{tr}') ?? 'None'})`,
@@ -1949,8 +1949,14 @@ export class Emitter {
         // (trace/inverse/transpose) or every matrix leaf is a literal.
         // On anything else the bare `sp.<word>` either doesn't exist or
         // raises TypeError — flag + honest stub.
+        if (name === 'norm' && args.length === 2) {
+          const norm = this.matrixNorm(args[1]);
+          if (norm !== null) return [norm, PREC_ATOM];
+        }
         const mm = MATRIX_METHODS[name];
         if (mm !== undefined && args.length === 2) {
+          if (this.listVector(args[1]))
+            return [`(${this.arithmeticOperand(args[1], PREC_ATOM)}).${mm}`, PREC_ATOM];
           if (isHead(args[1], 'Matrix') || this.matrixRef(args[1])) {
             // A matrixDims name (p ∈ ℝ^{m×n}) mints a MatrixSymbol —
             // MatrixExpr has only det/inv/T, so the rest route
@@ -2007,7 +2013,7 @@ export class Emitter {
               ];
             }
           }
-          if (this.matrixValued(args[1])) {
+          if (this.matrixValued(args[1], true)) {
             // A matrix-valued expression (`\mathrm{tr}(A + B)`):
             // trace maps to the abstract sp.Trace; inverse/transpose
             // are MatrixExpr methods; everything else lowers through

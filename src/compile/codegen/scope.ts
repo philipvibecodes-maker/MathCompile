@@ -16,6 +16,8 @@ type BindingKind = 'symbol' | 'function' | 'matrix' | 'value' | 'definedFunction
 export class Scope {
   needsPiecewise = false;
   needsInitialConditions = false;
+  readonly plotBindings = new Map<string, { vars: string[]; components?: number }>();
+  readonly vectorCalculus = new Set<'divergence' | 'curl'>();
   hasPython = false;
   readonly operatorSymbols: [ident: string, name: string][] = [];
   private operatorLocals = new Map<string, string>();
@@ -176,6 +178,8 @@ export class Scope {
      * emits applied), and `D`/`\D` derivatives of it are
      * matrix-valued, so `\times`/matrix ops take the matrix path. */
     matrixFns: Set<string>;
+    abstractMatrixFns: Set<string>;
+    matrixFnLengths: Map<string, number>;
     /** Argument list recorded for a function name at its decl/call
      * site (`\dot{x}` -> `x` of `t`, `dy/dx` of `x`, `def f(x,y)`,
      * `f(x)`). A bare Function name in operand position (a call arg,
@@ -230,6 +234,7 @@ export class Scope {
      * usable as matrices by `.det()`/`.norm()` etc., and an Eq display
      * for these collapses to literal False. */
     matrixNames: Set<string>;
+    abstractMatrices: Set<string>;
     /** Assigned names whose value is a set (`A = \{1,2\}`) — later set
      * ops take them as operands directly, not FiniteSet(A) singletons. */
     setNames: Set<string>;
@@ -297,6 +302,8 @@ export class Scope {
       functions: new Map(),
       matrices: new Map(),
       matrixFns: new Set(),
+      abstractMatrixFns: new Set(),
+      matrixFnLengths: new Map(),
       fnArgs: new Map(),
       lambdaParams: new Map(),
       bound: new Set(),
@@ -310,6 +317,7 @@ export class Scope {
     this.cellIdx = -1;
     this.kinds = {
       matrixNames,
+      abstractMatrices: new Set(),
       setNames: new Set(),
       finiteNames: new Set(),
       listNames: new Set(),
@@ -383,9 +391,12 @@ export class Scope {
     this.emit.functions.set(name, this.ident(name));
     this.bindings.set(name, 'definedFunction');
     this.emit.matrixFns.delete(name);
+    this.emit.abstractMatrixFns.delete(name);
+    this.emit.matrixFnLengths.delete(name);
     this.emit.fnArgs.delete(name);
     this.emit.lambdaParams.delete(name);
     this.kinds.matrixNames.delete(name);
+    this.kinds.abstractMatrices.delete(name);
     this.kinds.matrixDims.delete(name);
     this.kinds.listNames.delete(name);
     this.kinds.scalarNames.delete(name);
@@ -396,6 +407,12 @@ export class Scope {
     // `sp.Function`/def decl must emit (pyBacked names emit none).
     this.emit.pyBacked.delete(name);
     if (params.length > 0) this.emit.fnArgs.set(name, params);
+  }
+
+  noteMatrixReturn(name: string, concrete: boolean, length?: number): void {
+    this.emit.matrixFns.add(name);
+    if (!concrete) this.emit.abstractMatrixFns.add(name);
+    if (length !== undefined) this.emit.matrixFnLengths.set(name, length);
   }
 
   /** Record an applied call's argument list — a later bare `f` operand
@@ -467,7 +484,7 @@ export class Scope {
    * line for statements that applied the name before this Assign. */
   bindAssigned(
     name: string,
-    value: { matrix: boolean; set: boolean; finite: boolean; list: boolean; scalar: boolean },
+    value: { abstract?: boolean; matrix: boolean; set: boolean; finite: boolean; list: boolean; scalar: boolean },
   ): void {
     this.decls.defined.add(name);
     this.ident(name);
@@ -475,6 +492,7 @@ export class Scope {
     this.kinds.matrixDims.delete(name);
     for (const [names, on] of [
       [this.kinds.matrixNames, value.matrix],
+      [this.kinds.abstractMatrices, value.abstract],
       [this.kinds.setNames, value.set],
       [this.kinds.finiteNames, value.finite],
       [this.kinds.listNames, value.list],
@@ -486,6 +504,8 @@ export class Scope {
     this.emit.fnArgs.delete(name);
     this.emit.lambdaParams.delete(name);
     this.emit.matrixFns.delete(name);
+    this.emit.abstractMatrixFns.delete(name);
+    this.emit.matrixFnLengths.delete(name);
     this.kinds.depVars.delete(name);
   }
 

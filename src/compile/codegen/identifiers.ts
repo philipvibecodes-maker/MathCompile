@@ -28,7 +28,7 @@ const RESERVED_IDENTS = new Set([
   'plot3d_parametric_line', 'plot3d_parametric_surface', 'plot_parametric',
   'root', 'solve', 'solveset', 'sqrt', 'symbols', 'totient', 'true', 'zeta',
   // Python globals used by emitted code and runtime cleanup.
-  'Dummy', 'Float', 'Integer', 'sympify', '_mc_piecewise', '_mc_initial_conditions', 'simplify', 'ValueError',
+  'Dummy', 'Float', 'Integer', 'sympify', '_mc_piecewise', '_mc_initial_conditions', '_mc_divergence', '_mc_curl', 'simplify', 'ValueError',
   'range', 'len', 'list', 'tuple', 'dict', 'set', 'str', 'int', 'float',
   'bool', 'type', 'isinstance', 'getattr', 'hasattr', 'sorted', 'any', 'all',
   'enumerate', 'zip', 'map', 'min', 'max', 'abs', 'sum', 'Exception',

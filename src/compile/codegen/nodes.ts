@@ -7,6 +7,14 @@ export const headOf = (v: MathJson | undefined): string | undefined =>
 export const isHead = (v: MathJson | undefined, h: string): v is MathJson[] =>
   headOf(v) === h;
 
+// Matrix-returning word operations; scalar, basis and tuple results have
+// their own contracts. The boolean marks methods that always materialize.
+export function matrixWordResult(name: MathJson): boolean | undefined {
+  if (name === 'rref' || name === 'adjugate') return true;
+  if (name === 'inverse' || name === 'transpose') return false;
+  return undefined;
+}
+
 // The matrix-valued walk shared by emission and the matrixNames
 // pre-scan: a `Matrix` literal or a `isMatrixLeaf` name, or a
 // composition that stays a matrix — a sum/negation of matrix terms, a
@@ -16,33 +24,43 @@ export const isHead = (v: MathJson | undefined, h: string): v is MathJson[] =>
 export function matrixValuedNode(
   node: MathJson | undefined,
   isMatrixLeaf: (name: string) => boolean,
+  isList: (node: MathJson) => boolean = (node) => isHead(node, 'List'),
 ): boolean {
   if (isHead(node, 'Matrix')) return true;
   if (isStr(node)) return isMatrixLeaf(node);
   if (!isArr(node)) return false;
   const operands = node.slice(1) as MathJson[];
+  const matrix = (n: MathJson) => matrixValuedNode(n, isMatrixLeaf, isList);
+  const vector = (n: MathJson) => isList(n) || matrix(n);
   switch (headOf(node)) {
     case 'Add':
-      return operands.every((a) => matrixValuedNode(a, isMatrixLeaf));
+    case 'Subtract':
+      return operands.every(vector);
     case 'Negate':
+      return vector(node[1]);
     case 'Transpose':
     case 'ConjugateTranspose':
     case 'Inverse':
-      return matrixValuedNode(node[1], isMatrixLeaf);
+      return matrix(node[1]);
     case 'Multiply':
     case 'Divide':
+      return operands.some(vector);
     case 'Power':
-      return operands.some((a) => matrixValuedNode(a, isMatrixLeaf));
+      return operands.some((a) => matrix(a));
     case 'D':
       // A partial derivative differentiates the body elementwise —
       // matrix-valued exactly when the body is (a vector field's
       // `D_x f` is its Jacobian column/row).
-      return matrixValuedNode(node[1], isMatrixLeaf);
+      return matrix(node[1]);
     case 'Apply':
     case 'call':
+    case 'MatrixMethod':
+      if (matrixWordResult(node[1]) !== undefined) return true;
       // `f(…)` is matrix-valued when f's def returns a matrix —
       // isMatrixLeaf covers matrixFns entries.
       return isStr(node[1]) && isMatrixLeaf(node[1]);
+    case 'Integrate':
+      return matrix(unwrapLambda(node[1]).body);
     case 'Gradient':
       // `\nabla` always emits a 1×3 Matrix.
       return true;
@@ -51,18 +69,18 @@ export function matrixValuedNode(
       // matrix-valued; on a scalar body it's a scalar unless several
       // free vars force the Jacobian row (caught at emission by the
       // `.jacobian(` text check in emitStatement).
-      return matrixValuedNode(node[1], isMatrixLeaf);
+      return matrix(node[1]);
     case 'CircleTimes':
     case 'CirclePlus':
     case 'HadamardProduct':
       // Kronecker product, direct sum and elementwise product of
       // matrices are matrices.
-      return operands.some((a) => matrixValuedNode(a, isMatrixLeaf));
+      return operands.some((a) => matrix(a));
     case 'CircledAst':
       // `u \times v` emits a vector when an operand is one — a matrix
       // node or a bracket list (which wraps in sp.Matrix).
       return operands.some(
-        (a) => matrixValuedNode(a, isMatrixLeaf) || isHead(a, 'List'),
+        (a) => matrix(a) || isHead(a, 'List'),
       );
     default:
       return false;

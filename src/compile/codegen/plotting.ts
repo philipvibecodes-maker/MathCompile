@@ -7,12 +7,19 @@ import { isVariableName, freeNames } from './analysis';
 // name/signature state. It does not own scope or statement compilation.
 interface PlotEmitter {
   emit(node: MathJson | undefined, minPrec?: number): string;
+  matrixValued(node: MathJson | undefined, minted?: boolean): boolean;
   scope: {
     qualified: boolean;
+    isValueBound(name: string): boolean;
+    plotBindings: ReadonlyMap<string, { vars: string[]; components?: number }>;
     ident(name: string): string;
     withLambdaBound<T>(names: string[], fn: () => T): T;
     decls: { declaredFns: ReadonlySet<string> };
-    emit: { fnArgs: ReadonlyMap<string, MathJson[]> };
+    emit: {
+      fnArgs: ReadonlyMap<string, MathJson[]>;
+      lambdaParams: ReadonlyMap<string, MathJson[]>;
+      matrixFnLengths: ReadonlyMap<string, number>;
+    };
     flag(severity: Issue['severity'], message: string): void;
   };
 }
@@ -167,6 +174,12 @@ export function plotDomainBounds(
   return out;
 }
 
+export function plotVariables(node: MathJson, scope: PlotEmitter['scope']): string[] {
+  return [...new Set(freeNames(node).flatMap((name) =>
+    scope.plotBindings.get(name)?.vars ?? (scope.isValueBound(name) ? [] : [name]),
+  ))].sort();
+}
+
 // The python-target lowering of a `Plot` statement: the matching
 // `sp.plot*` call when the signature is statically known (free names ×
 // component count), otherwise an informative comment plus a note — the
@@ -182,10 +195,13 @@ export function emitPlotPython(
   const lambda = isHead(expr, 'Function') ? expr : undefined;
   const body = lambda?.[1] ?? expr;
   const params = lambda?.slice(2).filter(isStr);
-  const vars = [...new Set(freeNames(body))].sort();
+  const vars = plotVariables(body, emitter.scope);
+  const binding = isStr(body) ? emitter.scope.plotBindings.get(body) : undefined;
+  const functionLength = isStr(body) ? emitter.scope.emit.matrixFnLengths.get(body) : undefined;
+  const boundVectorLength = binding?.components ?? functionLength;
   const applied =
     isStr(expr) && emitter.scope.decls.declaredFns.has(expr)
-      ? emitter.scope.emit.fnArgs.get(expr)?.filter(isStr)
+      ? (emitter.scope.emit.lambdaParams.get(expr) ?? emitter.scope.emit.fnArgs.get(expr))?.filter(isStr)
       : undefined;
   // `\text{plot} f` after a def: f's recorded params make the applied
   // signature (an unknown-arity Function decl can't be sampled).
@@ -195,6 +211,7 @@ export function emitPlotPython(
       : (plotComponents(body) ?? []);
   const callVars = params ?? (applied !== undefined && applied.length > 0 ? applied : vars);
   const emitComp = emitPlotComp(emitter, callVars);
+  const vectorText = functionLength === undefined ? emitted : emitComp(body);
   // A `\text{for}` domain bound overrides that end of the variable's
   // range; a bound naming a variable outside the signature is dead.
   if (domain)
@@ -209,7 +226,7 @@ export function emitPlotPython(
     return `(${symbol}, ${r?.lo ?? lo}, ${r?.hi ?? hi})`;
   };
   const d = callVars.length;
-  const c = comps.length;
+  const c = boundVectorLength ?? comps.length;
   const unplottable = (why: string): StatementOut => {
     emitter.scope.flag(
       'note',
@@ -221,6 +238,8 @@ export function emitPlotPython(
     return unplottable(
       'an interval is a set, not a curve — write components as a column vector (e.g. \\begin{pmatrix})',
     );
+  if (boundVectorLength === undefined && !isHead(body, 'Matrix') && emitter.matrixValued(body, true))
+    return unplottable('the vector dimensions are unknown');
   if (d === 0 || c === 0)
     return unplottable('nothing varies — the expression is constant');
   if (d > 2)
@@ -228,7 +247,9 @@ export function emitPlotPython(
   if (c > 3)
     return unplottable(`${c} output components is too many to plot`);
   const emitSignature = () => ({
-    components: comps.map(emitComp),
+    components: boundVectorLength === undefined
+      ? comps.map(emitComp)
+      : Array.from({ length: boundVectorLength }, (_, i) => `${vectorText}[${i}]`),
     symbols: callVars.map((v) => params === undefined ? emitter.scope.ident(v) : emitter.emit(v)),
   });
   const { components, symbols } = params === undefined

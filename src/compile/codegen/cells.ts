@@ -37,6 +37,7 @@ function cellBody(ir: MathJson, scope: Scope): CellBody {
   const sp = scope.qualified ? 'sp.' : '';
   scope.needsPiecewise = false;
   scope.needsInitialConditions = false;
+  scope.vectorCalculus.clear();
   const preDefined = new Set(scope.decls.defined);
   // Reserve the cell's own names (and worksheet Assign/Def targets) so
   // constants of integration start at the first free capital.
@@ -183,6 +184,23 @@ function cellBody(ir: MathJson, scope: Scope): CellBody {
       '            raise ValueError("incompatible initial conditions")',
       '        conditions[key] = value',
       '    return conditions',
+    ].join('\n'));
+
+  if (scope.vectorCalculus.has('divergence'))
+    defs.push([
+      'def _mc_divergence(field, coordinates):',
+      '    if 1 not in field.shape or len(field) not in (2, 3):',
+      '        raise ValueError("divergence needs a 2- or 3-vector field")',
+      `    return sum(${sp}diff(component, coordinate) for component, coordinate in zip(field, coordinates))`,
+    ].join('\n'));
+  if (scope.vectorCalculus.has('curl'))
+    defs.push([
+      'def _mc_curl(field, coordinates):',
+      '    if 1 not in field.shape or len(field) != 3:',
+      '        raise ValueError("curl needs a 3-vector field")',
+      '    a, b, c = field',
+      '    x, y, z = coordinates',
+      `    return ${sp}Matrix([${sp}diff(c, y) - ${sp}diff(b, z), ${sp}diff(a, z) - ${sp}diff(c, x), ${sp}diff(b, x) - ${sp}diff(a, y)])`,
     ].join('\n'));
 
   return { defs, parts, newNames };
