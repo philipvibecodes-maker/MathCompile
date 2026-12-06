@@ -401,6 +401,7 @@ export class Scope {
    * emits `f(<args>)` (an unapplied UndefinedFunction operand raises
    * TypeError). */
   noteCallArgs(name: string, args: MathJson[]): void {
+    if (this.bindings.get(name) === 'definedFunction' || this.emit.lambdaParams.has(name)) return;
     if (args.length > 0) this.emit.fnArgs.set(name, args);
   }
 
