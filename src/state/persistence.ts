@@ -4,6 +4,7 @@ import type { PairTupleMode } from '../compile/ir';
 
 export const WORKBOOK_STORAGE_KEY = 'mathcompile-worksheets';
 export const PREFS_STORAGE_KEY = 'mathcompile-prefs';
+const THEME_STORAGE_KEY = 'mathcompile-theme';
 // Pre-workbook format: a bare cells array. Migrated into the workbook on
 // first load, then removed.
 export const CELLS_STORAGE_KEY = 'mathcompile-cells';
@@ -19,6 +20,30 @@ const storage = (): Storage | null => {
     return null;
   }
 };
+
+// A failed read is distinct from an absent key for read-modify-write paths.
+function readStorage(key: string): string | null | undefined {
+  try {
+    return storage()?.getItem(key);
+  } catch {
+    return undefined;
+  }
+}
+
+export function loadTheme(): 'dark' | 'light' | null {
+  const saved = readStorage(THEME_STORAGE_KEY);
+  return saved === 'dark' || saved === 'light' ? saved : null;
+}
+
+export function saveTheme(theme: 'dark' | 'light'): void {
+  try {
+    const ls = storage();
+    if (ls && ls.getItem(THEME_STORAGE_KEY) !== theme)
+      ls.setItem(THEME_STORAGE_KEY, theme);
+  } catch {
+    // The selected theme still applies for this session.
+  }
+}
 
 export interface Prefs {
   smartMode?: boolean;
@@ -36,8 +61,7 @@ export interface Prefs {
   fadeOutMs?: number;
 }
 
-export function loadPrefs(): Prefs {
-  const raw = storage()?.getItem(PREFS_STORAGE_KEY);
+function parsePrefs(raw: string | null | undefined): Prefs {
   if (!raw) return {};
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -71,9 +95,15 @@ export function loadPrefs(): Prefs {
   }
 }
 
+export function loadPrefs(): Prefs {
+  return parsePrefs(readStorage(PREFS_STORAGE_KEY));
+}
+
 export function savePrefs(prefs: Prefs): void {
+  const raw = readStorage(PREFS_STORAGE_KEY);
+  if (raw === undefined) return;
   try {
-    storage()?.setItem(PREFS_STORAGE_KEY, JSON.stringify({ ...loadPrefs(), ...prefs }));
+    storage()?.setItem(PREFS_STORAGE_KEY, JSON.stringify({ ...parsePrefs(raw), ...prefs }));
   } catch {
     // Storage full or disabled — prefs simply don't persist.
   }
@@ -86,7 +116,7 @@ export function savePrefs(prefs: Prefs): void {
 export const USAGE_STORAGE_KEY = 'mathcompile-ac-usage';
 
 export function loadCompletionUsage(): Record<string, number> {
-  const raw = storage()?.getItem(USAGE_STORAGE_KEY);
+  const raw = readStorage(USAGE_STORAGE_KEY);
   if (!raw) return {};
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -119,7 +149,7 @@ export function recordCompletionUse(name: string): void {
 export const MATRIX_DIMS_STORAGE_KEY = 'mathcompile-matrix-dims';
 
 export function loadMatrixDims(): { rows: number; cols: number } | null {
-  const raw = storage()?.getItem(MATRIX_DIMS_STORAGE_KEY);
+  const raw = readStorage(MATRIX_DIMS_STORAGE_KEY);
   if (!raw) return null;
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -154,6 +184,25 @@ export interface StoredCell {
   id: number;
   latex: string;
   kind?: 'python' | 'markdown';
+  inactiveSources?: Partial<Record<CellKind, string>>;
+}
+
+type CellLike = Omit<StoredCell, 'kind'> & { kind?: CellKind };
+
+export function snapshotCell(cell: CellLike): StoredCell {
+  const inactiveSources: StoredCell['inactiveSources'] = {};
+  for (const kind of ['math', 'python', 'markdown'] as const) {
+    const source = cell.inactiveSources?.[kind];
+    if (kind !== (cell.kind ?? 'math') && typeof source === 'string') {
+      inactiveSources[kind] = source;
+    }
+  }
+  return {
+    id: cell.id,
+    latex: cell.latex,
+    ...(cell.kind === 'python' || cell.kind === 'markdown' ? { kind: cell.kind } : {}),
+    ...(Object.keys(inactiveSources).length ? { inactiveSources } : {}),
+  };
 }
 
 export interface WorksheetMeta {
@@ -215,20 +264,14 @@ const isStoredCell = (c: unknown): c is StoredCell =>
 
 function parseCellsArray(parsed: unknown): StoredCell[] {
   if (!Array.isArray(parsed)) return [];
-  return parsed
-    .filter(isStoredCell)
-    .map((c) =>
-      c.kind === 'python' || c.kind === 'markdown'
-        ? { id: c.id, latex: c.latex, kind: c.kind }
-        : { id: c.id, latex: c.latex },
-    );
+  return parsed.filter(isStoredCell).map(snapshotCell);
 }
 
 // Returns the stored cells plus the highest id seen so the caller can
 // re-seed its id counter past it. Null on miss or corrupt data.
 // Reads the legacy single-worksheet key — the workbook path migrates it.
 export function loadCells(): { cells: StoredCell[]; maxId: number } | null {
-  const raw = storage()?.getItem(CELLS_STORAGE_KEY);
+  const raw = readStorage(CELLS_STORAGE_KEY);
   if (!raw) return null;
   try {
     const cells = parseCellsArray(JSON.parse(raw));
@@ -247,10 +290,9 @@ function writeWorkbook(wb: Workbook): void {
   }
 }
 
-function readWorkbook(): Workbook | null {
-  const ls = storage();
-  if (!ls) return null;
-  const raw = ls.getItem(WORKBOOK_STORAGE_KEY);
+function readWorkbook(): Workbook | null | undefined {
+  const raw = readStorage(WORKBOOK_STORAGE_KEY);
+  if (raw === undefined) return undefined;
   if (raw) {
     try {
       const parsed: unknown = JSON.parse(raw);
@@ -297,7 +339,7 @@ function readWorkbook(): Workbook | null {
   const wb: Workbook = { version: 1, active: sheet.id, sheets: [sheet] };
   writeWorkbook(wb);
   try {
-    ls.removeItem(CELLS_STORAGE_KEY);
+    storage()?.removeItem(CELLS_STORAGE_KEY);
   } catch {
     // Couldn't remove the legacy key — it just migrates again next load.
   }
@@ -305,7 +347,7 @@ function readWorkbook(): Workbook | null {
 }
 
 export function loadWorkbook(): Workbook | null {
-  return readWorkbook();
+  return readWorkbook() ?? null;
 }
 
 export function loadWorksheetCells(id: string): StoredCell[] | null {
@@ -316,8 +358,9 @@ export function loadWorksheetCells(id: string): StoredCell[] | null {
 // can never clobber a structural op that landed in between (and vice
 // versa). `active` is repaired to a real sheet on every write.
 function mutateWorkbook(fn: (wb: Workbook) => void): void {
-  if (!storage()) return;
-  const wb = readWorkbook() ?? { version: 1 as const, active: '', sheets: [] };
+  const saved = readWorkbook();
+  if (saved === undefined) return;
+  const wb = saved ?? { version: 1 as const, active: '', sheets: [] };
   fn(wb);
   if (!wb.sheets.some((s) => s.id === wb.active)) {
     wb.active = wb.sheets[0]?.id ?? '';
@@ -357,21 +400,13 @@ let pending:
   | { sheet: WorksheetMeta; cells: CellLike[] }
   | undefined;
 
-// The snapshot needs only id/source/kind — a structural subset of the
-// store's Cell so callers and tests can pass plain literals.
-type CellLike = { id: number; latex: string; kind?: CellKind };
-
 function flushCells(): void {
   clearTimeout(timer);
   timer = undefined;
   if (pending === undefined) return;
   const { sheet, cells } = pending;
   pending = undefined;
-  const snapshot = cells.map((c) =>
-    c.kind === 'python' || c.kind === 'markdown'
-      ? { id: c.id, latex: c.latex, kind: c.kind }
-      : { id: c.id, latex: c.latex },
-  );
+  const snapshot = cells.map(snapshotCell);
   mutateWorkbook((wb) => {
     const i = wb.sheets.findIndex((s) => s.id === sheet.id);
     // An existing record keeps its stored name (a rename may have landed

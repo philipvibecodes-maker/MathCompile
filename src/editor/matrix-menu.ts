@@ -1,7 +1,4 @@
-import {
-  pointerRecentlyDown,
-  type MathFieldElement,
-} from './math-field';
+import type { MathFieldElement } from './math-field';
 import { mountStaticMath } from './static-math';
 import { loadMatrixDims, recordMatrixDims } from '../state/persistence';
 
@@ -156,13 +153,12 @@ export function attachMatrixMenu(field: MathFieldElement) {
 
   const onFocusOut = (e: FocusEvent) => {
     if (wrap.contains(e.relatedTarget as Node)) return;
-    // Same blur rule as the symbol picker: a pointer-away click closes
-    // without stealing focus back; a bare programmatic blur (Vimium's
-    // Escape) returns focus to the field.
-    close(e.relatedTarget === null && !pointerRecentlyDown());
+    // attachField handles focus restoration after a pointerless blur.
+    close();
   };
 
-  const onWindowChange = () => {
+  const onWindowChange = (e: Event) => {
+    if (e.target instanceof Node && wrap.contains(e.target)) return;
     if (!wrap.hidden) close(false);
   };
 

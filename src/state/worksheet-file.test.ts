@@ -9,7 +9,7 @@ describe('worksheet files', () => {
   it('round-trips markdown, math, and verbatim python cells', () => {
     const cells = [
       { id: 1, latex: '# Explanation', kind: 'markdown' as const },
-      { id: 2, latex: 'a=2' },
+      { id: 2, latex: 'a=2', inactiveSources: { python: 'a = 2\nprint(a)' } },
       { id: 3, latex: 'print("hello")\n2 + 2', kind: 'python' as const },
     ];
     expect(parseWorksheetFile(serializeWorksheet('Runtime notes', cells))).toEqual({

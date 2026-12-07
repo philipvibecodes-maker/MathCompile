@@ -678,6 +678,7 @@ body {
   gap: 2px;
   max-height: 220px;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
 }
 
 .mc-pick-card {

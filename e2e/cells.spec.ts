@@ -113,6 +113,21 @@ test('delete button removes only that cell', async () => {
   await page.locator('.expr-delete').first().click();
   await expect(page.locator('math-field')).toHaveCount(1);
   expect(await cellValue(cell(page, 0))).toBe('b');
+  await waitFocusedIndex(page, 0);
+});
+
+test('deleting the focused row transfers focus and subsequent inserts to its neighbor', async () => {
+  await page.keyboard.type('a');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('b');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('c');
+  await focusCell(page, 1);
+  await page.locator('.expr-delete').nth(1).click();
+  await waitFocusedIndex(page, 1);
+  expect(await cellValue(cell(page, 1))).toBe('c');
+  await page.keyboard.press('Alt+Enter');
+  await expect(page.locator('.expr-row').last().locator('.py-input')).toBeFocused();
 });
 
 test('deleting the last remaining cell clears it instead of removing it', async () => {

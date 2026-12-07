@@ -18,8 +18,11 @@ export function installGlobalKeymap(opts: GlobalKeymapOptions) {
     } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.code === 'Slash') {
       e.preventDefault();
       opts.onHelpSearch();
-    } else if (e.altKey && e.code === 'Enter') {
+    } else if (
+      e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'Enter'
+    ) {
       e.preventDefault();
+      e.stopPropagation();
       opts.onInsertPython?.();
     } else if (e.altKey && e.code === 'KeyM') {
       e.preventDefault();

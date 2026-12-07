@@ -8,9 +8,9 @@
       "desired": "",
       "notes": "",
       "lastLoaded": {
-        "at": "2026-12-06T06:21:07.336Z",
-        "revision": "385f7c79544bd7d9b367c11e9a7ff88ddcb967da",
-        "branch": "codex/bug-review-workflow",
+        "at": "2026-12-07T01:39:27.632Z",
+        "revision": "22c0871349d96a8d412df57f556fc8ad77531a7e",
+        "branch": "fixes/ui-bugs",
         "setup": {
           "cells": [
             {
@@ -23,7 +23,9 @@
         }
       },
       "priority": "high",
-      "updatedAt": "2026-11-07T05:13:10.667Z"
+      "updatedAt": "2026-12-07T01:40:12.021Z",
+      "botMarkedResolved": true,
+      "humanVerifiedResolved": true
     },
     "CG-01": {
       "status": "reproduced",
@@ -901,9 +903,9 @@
       "desired": "",
       "notes": "",
       "lastLoaded": {
-        "at": "2026-12-06T06:21:33.518Z",
-        "revision": "385f7c79544bd7d9b367c11e9a7ff88ddcb967da",
-        "branch": "codex/bug-review-workflow",
+        "at": "2026-12-07T01:40:25.153Z",
+        "revision": "22c0871349d96a8d412df57f556fc8ad77531a7e",
+        "branch": "fixes/ui-bugs",
         "setup": {
           "cells": [
             {
@@ -919,7 +921,9 @@
           "importAll": true
         }
       },
-      "updatedAt": "2026-12-06T06:21:59.846Z"
+      "updatedAt": "2026-12-07T01:40:33.685Z",
+      "botMarkedResolved": true,
+      "humanVerifiedResolved": true
     },
     "UI-03": {
       "priority": "high",
@@ -928,7 +932,9 @@
       "observed": "",
       "desired": "",
       "notes": "",
-      "updatedAt": "2026-11-07T05:16:22.186Z"
+      "updatedAt": "2026-12-07T01:41:28.659Z",
+      "botMarkedResolved": true,
+      "humanVerifiedResolved": true
     },
     "UI-04": {
       "priority": "high",
@@ -937,7 +943,9 @@
       "observed": "",
       "desired": "",
       "notes": "",
-      "updatedAt": "2026-11-07T05:16:42.099Z"
+      "updatedAt": "2026-12-07T01:42:16.097Z",
+      "botMarkedResolved": true,
+      "humanVerifiedResolved": true
     },
     "UI-05": {
       "priority": "low",
@@ -947,9 +955,9 @@
       "desired": "",
       "notes": "",
       "lastLoaded": {
-        "at": "2026-11-07T05:16:51.562Z",
-        "revision": "385f7c79544bd7d9b367c11e9a7ff88ddcb967da",
-        "branch": "codex/bug-review-workflow",
+        "at": "2026-12-07T01:44:59.177Z",
+        "revision": "22c0871349d96a8d412df57f556fc8ad77531a7e",
+        "branch": "fixes/ui-bugs",
         "setup": {
           "cells": [
             {
@@ -961,7 +969,9 @@
           "importAll": true
         }
       },
-      "updatedAt": "2026-11-07T05:17:09.311Z"
+      "updatedAt": "2026-12-07T01:45:35.603Z",
+      "botMarkedResolved": true,
+      "humanVerifiedResolved": true
     },
     "UI-06": {
       "priority": "low",
@@ -970,7 +980,9 @@
       "observed": "",
       "desired": "",
       "notes": "",
-      "updatedAt": "2026-11-07T05:17:22.472Z"
+      "updatedAt": "2026-12-07T01:45:58.821Z",
+      "botMarkedResolved": true,
+      "humanVerifiedResolved": true
     },
     "RENDER-01": {
       "priority": "high",
@@ -1556,6 +1568,97 @@
       "desired": "",
       "notes": "",
       "updatedAt": "2026-12-06T07:00:49.649Z"
+    },
+    "UI-07": {
+      "priority": "medium",
+      "status": "unreviewed",
+      "behavior": "unspecified",
+      "observed": "",
+      "desired": "",
+      "notes": "",
+      "updatedAt": "2026-12-06T09:51:48.062Z"
+    },
+    "UI-08": {
+      "priority": "medium",
+      "status": "unreviewed",
+      "behavior": "unspecified",
+      "observed": "",
+      "desired": "",
+      "notes": "",
+      "updatedAt": "2026-12-07T01:57:08.077Z",
+      "botMarkedResolved": true
+    },
+    "UI-09": {
+      "priority": "medium",
+      "status": "reproduced",
+      "behavior": "unspecified",
+      "observed": "",
+      "desired": "",
+      "notes": "",
+      "updatedAt": "2026-12-07T01:47:53.610Z"
+    },
+    "UI-10": {
+      "priority": "medium",
+      "status": "reproduced",
+      "behavior": "unspecified",
+      "observed": "",
+      "desired": "",
+      "notes": "",
+      "updatedAt": "2026-12-07T01:48:35.467Z"
+    },
+    "UI-12": {
+      "priority": "medium",
+      "status": "not-reproduced",
+      "behavior": "unspecified",
+      "observed": "",
+      "desired": "",
+      "notes": "",
+      "updatedAt": "2026-12-07T01:50:35.514Z"
+    },
+    "UI-13": {
+      "priority": "high",
+      "status": "not-reproduced",
+      "behavior": "unspecified",
+      "observed": "",
+      "desired": "",
+      "notes": "",
+      "updatedAt": "2026-12-07T01:51:32.484Z"
+    },
+    "UI-15": {
+      "priority": "medium",
+      "status": "not-reproduced",
+      "behavior": "unspecified",
+      "observed": "",
+      "desired": "",
+      "notes": "",
+      "updatedAt": "2026-12-07T01:52:43.195Z"
+    },
+    "UI-17": {
+      "priority": "medium",
+      "status": "reproduced",
+      "behavior": "unspecified",
+      "observed": "",
+      "desired": "",
+      "notes": "",
+      "updatedAt": "2026-12-07T01:53:43.173Z"
+    },
+    "UI-18": {
+      "priority": "medium",
+      "status": "not-a-bug",
+      "behavior": "unspecified",
+      "observed": "",
+      "desired": "",
+      "notes": "",
+      "updatedAt": "2026-12-07T01:54:33.261Z"
+    },
+    "UI-19": {
+      "priority": "high",
+      "status": "not-reproduced",
+      "behavior": "unspecified",
+      "observed": "",
+      "desired": "",
+      "notes": "",
+      "updatedAt": "2026-12-07T01:55:44.869Z"
     }
   },
   "source": {

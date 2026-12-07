@@ -96,14 +96,14 @@ export function attachAutocompleteMenu(field: MathFieldElement) {
   const accept = (item: CompletionItem) => {
     const mq = field.mq;
     if (!mq || !ctx) return;
-    if (ctx.kind === 'command') acceptCommandCompletion(mq, item, ctx.prefix);
+    if (ctx.kind === 'command') acceptCommandCompletion(mq, item, ctx);
     else acceptWordCompletion(mq, item, ctx.prefix);
     recordCompletionUse(item.name);
     hide();
   };
 
   const onKeydown = (e: KeyboardEvent) => {
-    if (!isMqKeyTarget(e.target)) return;
+    if (e.defaultPrevented || !isMqKeyTarget(e.target)) return;
     if (menu.hidden) return;
     // A word suggestion must not steal Tab from a set-builder field jump.
     // Explicit backslash-command inputs still accept their completion.

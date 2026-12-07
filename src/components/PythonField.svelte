@@ -55,8 +55,9 @@
       ta.selectionStart === ta.selectionEnd &&
       !ta.value.slice(ta.selectionEnd).includes('\n');
     const onKeydown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       // Shift+Enter mirrors the math cells: new math cell below.
-      if (e.key === 'Enter' && e.shiftKey) {
+      if (e.key === 'Enter' && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         appStore.addCell(id);
         return;
@@ -117,8 +118,10 @@
     const handle: FieldHandle = {
       focus: (edge) => {
         ta.focus();
-        const pos = edge === 'start' ? 0 : ta.value.length;
-        ta.setSelectionRange(pos, pos);
+        if (edge) {
+          const pos = edge === 'start' ? 0 : ta.value.length;
+          ta.setSelectionRange(pos, pos);
+        }
       },
       getValue: () => ta.value,
       setValue: (v) => {

@@ -58,6 +58,22 @@ test('entered dimensions size the grid', async () => {
   );
 });
 
+test('scrolling within a dimension input keeps the menu open', async () => {
+  const mf = cell(page);
+  await page.keyboard.type('\\pmatrix');
+  await page.keyboard.press('Enter');
+  const rows = menu(mf).getByRole('textbox', { name: 'rows' });
+  await rows.fill('30');
+  await rows.dispatchEvent('scroll');
+  await expect(rows).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(menu(mf).getByRole('textbox', { name: 'columns' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  expect(await cellValue(mf)).toBe(
+    '\\begin{pmatrix}' + Array(30).fill('&').join('\\\\') + '\\end{pmatrix}',
+  );
+});
+
 test('Tab cycles between the rows and columns inputs', async () => {
   const mf = cell(page);
   await page.keyboard.type('\\pmatrix');

@@ -10,6 +10,7 @@ import {
   flushPendingCells,
   installFlushOnHide,
   loadPrefs,
+  loadTheme,
   loadWorkbook,
   loadWorksheetCells,
   newWorksheetId,
@@ -19,6 +20,7 @@ import {
   renameStoredWorksheet,
   savePrefs,
   setActiveWorksheet,
+  snapshotCell,
   uniqueWorksheetName,
   upsertWorksheet,
   type StoredCell,
@@ -31,10 +33,8 @@ import {
 // codegen emits it verbatim either way.
 export type CellKind = 'math' | 'python' | 'markdown';
 
-export interface Cell {
-  id: number;
+export interface Cell extends Omit<StoredCell, 'kind'> {
   kind: CellKind;
-  latex: string;
   // Parsed MathJSON for the compile pipeline; undefined while unparseable
   // or empty. Kept in sync by setLatex/createCell.
   json?: MathJson;
@@ -69,7 +69,7 @@ function hydrateCells(stored: StoredCell[]): Cell[] {
   nextId = Math.max(nextId, Math.max(0, ...stored.map((c) => c.id)) + 1);
   const cells: Cell[] = stored.map((c) => {
     const kind = c.kind ?? 'math';
-    return { id: c.id, kind, latex: c.latex, json: sourceJson(kind, c.latex) };
+    return { ...c, kind, json: sourceJson(kind, c.latex) };
   });
   return cells.length > 0 ? cells : [createCell()];
 }
@@ -94,14 +94,12 @@ function initWorkbook(): {
   };
 }
 
-export const THEME_STORAGE_KEY = 'mathcompile-theme';
-
 // Saved preference > prefers-color-scheme > light. Window access is
 // guarded so the store stays importable in node (vitest).
 function initDarkMode(): boolean {
   if (typeof window === 'undefined') return false;
-  const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
-  if (saved === 'dark' || saved === 'light') return saved === 'dark';
+  const saved = loadTheme();
+  if (saved) return saved === 'dark';
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
 }
 
@@ -249,11 +247,7 @@ export class AppStore {
     subscriptDerivatives?: boolean,
   ) {
     flushPendingCells();
-    const remapped = cells.map((c) => ({
-      id: nextId++,
-      latex: c.latex,
-      ...(c.kind === 'python' || c.kind === 'markdown' ? { kind: c.kind } : {}),
-    }));
+    const remapped = cells.map((c) => snapshotCell({ ...c, id: nextId++ }));
     const meta: WorksheetMeta = {
       id: newWorksheetId(),
       name: uniqueWorksheetName(name.trim() || 'Imported', this.worksheets),
@@ -271,11 +265,7 @@ export class AppStore {
     if (!meta) return null;
     const cells =
       id === this.activeWorksheetId
-        ? this.cells.map((c) => ({
-            id: c.id,
-            latex: c.latex,
-            ...(c.kind === 'python' || c.kind === 'markdown' ? { kind: c.kind } : {}),
-          }))
+        ? this.cells.map(snapshotCell)
         : (loadWorksheetCells(id) ?? []);
     return {
       name: meta.name,
@@ -321,19 +311,28 @@ export class AppStore {
     }
   }
 
-  // Flip a cell between math and python editing. The source text is
-  // kept — a `def` reads as garbage latex and vice versa, but nothing
-  // is silently destroyed; the field remounts on the kind change.
+  // Seed the destination from the current source on first conversion.
+  // Each editor then keeps its own source across conversions.
   setCellKind(id: number, kind: CellKind) {
     const c = this.cells.find((e) => e.id === id);
     if (!c || c.kind === kind) return;
+    const inactive = { ...c.inactiveSources, [c.kind]: c.latex };
+    c.latex = inactive[kind] ?? c.latex;
+    delete inactive[kind];
+    c.inactiveSources = inactive;
     c.kind = kind;
     c.json = sourceJson(kind, c.latex);
     this.persist();
   }
 
-  addCell(afterId?: number, latex = '', kind: CellKind = 'math'): number {
+  addCell(
+    afterId?: number,
+    latex = '',
+    kind: CellKind = 'math',
+    inactiveSources?: Cell['inactiveSources'],
+  ): number {
     const cell = createCell(latex, kind);
+    if (inactiveSources) cell.inactiveSources = { ...inactiveSources };
     const at =
       afterId == null
         ? this.cells.length
@@ -356,26 +355,29 @@ export class AppStore {
   }
 
   removeCell(id: number) {
-    if (this.cells.length > 1) this.cells = this.cells.filter((e) => e.id !== id);
-    else if (this.cells[0]?.id === id) {
-      this.cells[0].latex = '';
-      this.cells[0].json = undefined;
+    const idx = this.cells.findIndex((e) => e.id === id);
+    if (idx < 0) return;
+    const next = this.cells[idx + 1] ?? this.cells[idx - 1];
+    if (next) {
+      this.cells.splice(idx, 1);
+      if (this.focusedId === id) this.focusCell(next.id);
+    } else {
+      const cell = this.cells[idx];
+      cell.latex = '';
+      cell.json = undefined;
+      cell.inactiveSources = undefined;
+      this.focusCell(id);
     }
     this.persist();
   }
 
   duplicateCell(id: number) {
     const cur = this.cells.find((e) => e.id === id);
-    if (cur) this.addCell(cur.id, cur.latex, cur.kind);
+    if (cur) this.addCell(cur.id, cur.latex, cur.kind, cur.inactiveSources);
   }
 
   deleteFocused() {
-    const idx = this.cells.findIndex((e) => e.id === this.focusedId);
-    if (idx < 0) return;
-    const removedId = this.cells[idx].id;
-    const next = this.cells[idx + 1] ?? this.cells[idx - 1];
-    this.removeCell(removedId);
-    if (next && next.id !== removedId) this.focusCell(next.id);
+    this.removeCell(this.focusedId);
   }
 
   clearAll() {

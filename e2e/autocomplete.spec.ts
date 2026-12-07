@@ -60,6 +60,31 @@ test('arrows + Enter accept a command completion', async () => {
   await expect(menu(page)).not.toBeVisible();
 });
 
+test('a fuzzy command replaces the typed name and keeps the selected math', async () => {
+  await page.keyboard.type('x+1');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('\\nthrt');
+  await expect(menu(page).locator('.sel .mc-ac-name')).toHaveText('nthroot');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => cellValue(cell(page, 0))).toBe('\\sqrt[x+1]{}');
+});
+
+test('clicking a command completion uses its case with the caret inside the name', async () => {
+  await page.keyboard.type('\\ome');
+  await page.keyboard.press('ArrowLeft');
+  await menu(page).locator('.mc-ac-name').filter({ hasText: /^Omega$/ }).click();
+  await expect.poll(() => cellValue(cell(page, 0))).toBe('\\Omega');
+});
+
+test('Shift+Enter adds a cell without accepting the visible suggestion', async () => {
+  await page.keyboard.type('\\sq');
+  await expect(menu(page)).toBeVisible();
+  const pending = await cellValue(cell(page, 0));
+  await page.keyboard.press('Shift+Enter');
+  await expect(page.locator('math-field')).toHaveCount(2);
+  await expect.poll(() => cellValue(cell(page, 0))).toBe(pending);
+});
+
 test('Escape dismisses the menu until the next keystroke', async () => {
   await cell(page, 0).focus();
   await page.keyboard.type('\\sq');
@@ -117,6 +142,21 @@ test('Escape on the picker closes it and refocuses the field', async () => {
   await expect(
     cell(page, 0).locator('.mq-editable-field'),
   ).toHaveClass(/mq-focused/);
+});
+
+test('keyboard and wheel scrolling keep the symbol picker open', async () => {
+  await page.keyboard.press('Control+Space');
+  const grid = picker(page).locator('.mc-pick-grid');
+  for (let row = 0; row < 7; row++) await page.keyboard.press('ArrowDown');
+  await expect.poll(() => grid.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  const previousTop = await grid.evaluate(el => el.scrollTop);
+  await grid.hover();
+  await page.mouse.wheel(0, 200);
+  await expect.poll(() => grid.evaluate(el => el.scrollTop)).toBeGreaterThan(previousTop);
+  await expect(picker(page).locator('input')).toBeFocused();
+  await page.keyboard.type('omeg');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => cellValue(cell(page, 0))).toBe('\\omega');
 });
 
 test('clicking the picker\'s padding keeps focus in its search', async () => {

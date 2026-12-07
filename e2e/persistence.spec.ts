@@ -103,6 +103,49 @@ test('smart mode preference survives reload', async () => {
   await expect(page.locator('.option-checkbox input')).not.toBeChecked();
 });
 
+for (const failure of ['getter', 'getItem', 'setItem'] as const) {
+  test(`the worksheet and theme remain usable when storage ${failure} throws`, async () => {
+    await page.keyboard.type('z+2');
+    await waitStored(page, 'z+2');
+    await page.evaluate(() => localStorage.removeItem('mathcompile-theme'));
+    const errors: Error[] = [];
+    const onError = (error: Error) => errors.push(error);
+    page.on('pageerror', onError);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    const property = failure === 'getter' ? 'localStorage' : failure;
+    const descriptor = failure === 'getter' ? 'get' : 'value';
+    try {
+      await page.route(page.url(), async route => {
+        const response = await route.fetch();
+        const html = await response.text();
+        await route.fulfill({
+          response,
+          body: html.replace('<head>', `<head><script>
+            Object.defineProperty(${failure === 'getter' ? 'window' : 'Storage.prototype'}, '${property}', {
+              ${descriptor}() { throw new DOMException('Storage denied', 'SecurityError'); }
+            });
+          </script>`),
+        });
+      }, { times: 1 });
+      await page.reload();
+      const theme = page.locator('html');
+      await expect(theme).toHaveAttribute('data-theme', 'dark');
+      await clearFirstCell(page);
+      await page.keyboard.type('x+1');
+      expect(await cellValue(cell(page, 0))).toBe('x+1');
+      await page.locator('.theme-toggle').click();
+      await expect(theme).toHaveAttribute('data-theme', 'light');
+      await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+      expect(errors).toEqual([]);
+    } finally {
+      page.off('pageerror', onError);
+      await page.emulateMedia({ colorScheme: null });
+      await page.reload();
+    }
+    await expect.poll(() => cellValue(cell(page, 0))).toBe('z+2');
+  });
+}
+
 test('a stale tab cannot overwrite the saved output target', async () => {
   const [staleTab] = await Promise.all([
     page.waitForEvent('popup'),

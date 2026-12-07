@@ -13,8 +13,8 @@
   import HelpSearch from './components/HelpSearch.svelte';
   import HowToGuide from './components/HowToGuide.svelte';
   import WorksheetMenu from './components/WorksheetMenu.svelte';
-  import { appStore, THEME_STORAGE_KEY } from './state/store.svelte';
-  import { savePrefs } from './state/persistence';
+  import { appStore } from './state/store.svelte';
+  import { savePrefs, saveTheme } from './state/persistence';
   import { copyableLatex, displayLatex } from './compile/latex';
   import { calcEngine, prewarm } from './calc/calculator.svelte.ts';
   import { buildCommands } from './commands';
@@ -199,7 +199,7 @@
   $effect(() => {
     const theme = appStore.darkMode ? 'dark' : 'light';
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem(THEME_STORAGE_KEY, theme);
+    saveTheme(theme);
   });
 
   $effect(() =>
@@ -707,7 +707,12 @@
               class="expr-delete"
               title="Delete expression"
               aria-label="Delete expression"
-              onclick={() => appStore.removeCell(cell.id)}>×</button
+              onclick={(event) => {
+                const restoreFocus = appStore.focusedId !== cell.id &&
+                  document.activeElement === event.currentTarget;
+                appStore.removeCell(cell.id);
+                if (restoreFocus) appStore.focusCell(appStore.focusedId);
+              }}>×</button
             >
           </li>
         {/each}
