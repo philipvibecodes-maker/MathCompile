@@ -78,6 +78,7 @@ export function attachAutocompleteMenu(field: MathFieldElement) {
       !ae.closest('.mq-textarea')
     )
       return hide();
+    if (field.isRawTextCaret) return hide();
     ctx = readCompletionContext(field);
     if (!ctx || suppressed) return hide();
     if (ctx.kind === 'word' && ctx.prefix.length < 2) return hide();
@@ -97,7 +98,7 @@ export function attachAutocompleteMenu(field: MathFieldElement) {
 
   const accept = (item: CompletionItem) => {
     const mq = field.mq;
-    if (!mq || !ctx) return;
+    if (!mq || !ctx || field.isRawTextCaret) return hide();
     if (ctx.kind === 'command') acceptCommandCompletion(mq, item, ctx);
     else acceptWordCompletion(mq, item, ctx.prefix);
     recordCompletionUse(item.name);
@@ -107,6 +108,7 @@ export function attachAutocompleteMenu(field: MathFieldElement) {
   const onKeydown = (e: KeyboardEvent) => {
     if (e.defaultPrevented || !isMqKeyTarget(e.target)) return;
     if (menu.hidden) return;
+    if (field.isRawTextCaret) return hide();
     // A word suggestion must not steal Tab from a set-builder field jump.
     // Explicit backslash-command inputs still accept their completion.
     if (e.key === 'Tab' && ctx?.kind === 'word' &&

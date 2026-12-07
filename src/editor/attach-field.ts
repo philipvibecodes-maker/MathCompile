@@ -18,7 +18,7 @@ export interface FieldCallbacks {
   // Caret hit the top/bottom edge of the field: hop to the adjacent cell.
   onMoveOut?: (direction: 'up' | 'down') => void;
   // Backspace/Delete pressed while the field holds only a blank line.
-  onDeleteOut?: () => void;
+  onDeleteOut?: (direction: 'forward' | 'backward') => void;
   onFocus?: () => void;
   // Whether this field is still the app's focused cell — gates the
   // blur-to-nowhere refocus so a cell hop already owned by another
@@ -33,6 +33,8 @@ export interface FieldHandle {
   focus: (edge?: 'start' | 'end') => void;
   getValue: () => string;
   setValue: (latex: string) => void;
+  cancelPendingEdit?: () => void;
+  canInsertLatex?: () => boolean;
   // Inserts LaTeX at the caret. Bare commands use the usual typing
   // behavior, including caret placement inside a newly opened slot.
   insertLatex?: (latex: string) => boolean;
@@ -110,7 +112,7 @@ export function attachField(
       isBlank(el.value)
     ) {
       e.preventDefault();
-      cb.onDeleteOut?.();
+      cb.onDeleteOut?.(e.key === 'Backspace' ? 'backward' : 'forward');
     }
   };
 
@@ -127,7 +129,7 @@ export function attachField(
 
   const detachAutocomplete = attachAutocompleteMenu(el);
   const detachPicker = attachSymbolPicker(el);
-  const detachMatrixMenu = attachMatrixMenu(el);
+  const matrixMenu = attachMatrixMenu(el);
 
   return {
     focus: (edge) => el.focus({ edge }),
@@ -140,9 +142,15 @@ export function attachField(
       // keep displaying latex the field doesn't contain.
       if (el.value !== latex) cb.onChange(el.value);
     },
+    cancelPendingEdit: () => {
+      // Read after cancellation so callers get the restored source
+      // before converting or flushing the outgoing worksheet.
+      if (matrixMenu.cancel()) cb.onChange(el.value);
+    },
+    canInsertLatex: () => !!el.mq && !el.isRawTextCaret,
     insertLatex: (latex) => {
       const mq = el.mq;
-      if (!mq) return false;
+      if (!mq || el.isRawTextCaret) return false;
       if (/^\\[a-z]+$/i.test(latex)) mq.cmd(latex);
       else mq.write(latex);
       return true;
@@ -188,7 +196,7 @@ export function attachField(
       el.removeEventListener('click', reportContext);
       detachAutocomplete();
       detachPicker();
-      detachMatrixMenu();
+      matrixMenu.dispose();
     },
   };
 }

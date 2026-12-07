@@ -70,7 +70,7 @@
         ta.value.trim() === ''
       ) {
         e.preventDefault();
-        appStore.deleteFocused();
+        appStore.deleteFocused(e.key === 'Backspace' ? 'backward' : 'forward');
         return;
       }
       if (e.key === 'ArrowUp' && !e.shiftKey && onFirstLine()) {

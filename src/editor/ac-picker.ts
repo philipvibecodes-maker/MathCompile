@@ -9,7 +9,7 @@ import {
   loadCompletionUsage,
   recordCompletionUse,
 } from '../state/persistence';
-import type { MathFieldElement } from './math-field';
+import { isMqKeyTarget, type MathFieldElement } from './math-field';
 
 // On-demand symbol picker: Ctrl+Space opens a searchable grid anchored
 // under the caret with rendered previews of every candidate command.
@@ -111,7 +111,7 @@ export function attachSymbolPicker(field: MathFieldElement) {
     // then hand it off to the dimensions menu.
     close();
     const mq = field.mq;
-    if (mq) {
+    if (mq && !field.isRawTextCaret) {
       mq.cmd('\\' + item.name);
       recordCompletionUse(item.name);
     }
@@ -135,7 +135,7 @@ export function attachSymbolPicker(field: MathFieldElement) {
     ) {
       e.preventDefault();
       e.stopPropagation();
-      if (wrap.hidden) open();
+      if (wrap.hidden && isMqKeyTarget(e.target) && !field.isRawTextCaret) open();
     }
   };
 

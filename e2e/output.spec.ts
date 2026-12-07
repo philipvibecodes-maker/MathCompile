@@ -72,6 +72,47 @@ test(
   },
 );
 
+test('the output divider can be tabbed to and resized with keys or a pointer', async () => {
+  await page.keyboard.type('1+2');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('x');
+  await cell(page, 0).focus();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.press('Tab');
+
+  const dividers = page.getByRole('separator', { name: 'Resize output column' });
+  const divider = dividers.first();
+  const output = page.locator('.cell-output').first();
+  const width = () => output.evaluate(el => el.getBoundingClientRect().width);
+  await expect(divider).toBeFocused();
+  await expect(divider).toHaveAttribute('aria-valuemin', '15');
+  await expect(divider).toHaveAttribute('aria-valuemax', '60');
+  await expect(divider).toHaveAttribute('aria-controls', (await output.getAttribute('id'))!);
+  const startWidth = await width();
+  await page.keyboard.press('ArrowLeft');
+  await expect(divider).toHaveAttribute('aria-valuenow', '55');
+  await expect(dividers.last()).toHaveAttribute('aria-valuenow', '55');
+  await expect.poll(width).toBeGreaterThan(startWidth);
+  await page.keyboard.press('ArrowRight');
+  await expect(divider).toHaveAttribute('aria-valuenow', '50');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowRight');
+  await expect(divider).toHaveAttribute('aria-valuenow', '15');
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowLeft');
+  await expect(divider).toHaveAttribute('aria-valuenow', '60');
+
+  const maxWidth = await width();
+  const { x, y, height } = (await divider.boundingBox())!;
+  await page.mouse.move(x + 2, y + height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x + 52, y + height / 2);
+  await page.mouse.up();
+  await expect.poll(width).toBeLessThan(maxWidth);
+  await expect(dividers.last()).toHaveAttribute('aria-valuenow', (await divider.getAttribute('aria-valuenow'))!);
+  await expect(page.locator('.cell-latex').first()).toHaveText('1+2');
+});
+
 test('output select sits at the right end of the output column', async () => {
   const colHead = page.locator('.col-output-head');
   const select = colHead.locator('.target-select');

@@ -49,7 +49,8 @@ visits to retain reproduction worksheets. Review annotations are saved to disk.
    grouping. Edit or add inputs as needed; choose an output target and import
    mode, then click **Load setup in app**. Every load creates a new worksheet,
    preserving earlier attempts. The editor may canonicalize loaded LaTeX; inspect
-   the resulting source when the finding concerns serialization.
+   the resulting source when the finding concerns serialization. If the setup
+   includes a Markdown cell, follow its instructions in the loaded worksheet.
 4. Follow the report's remaining keyboard, editing, export, or layout actions in
    the interactive pane. Calculator output can show an interim result before
    SymPy is ready; wait for the final result when required. For an unobstructed

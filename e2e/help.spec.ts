@@ -79,6 +79,61 @@ test('Enter inserts the topic input into the active cell', async () => {
   expect(await latex()).toBe('\\sqrt{2}');
 });
 
+for (const command of ['text', 'python']) {
+  test(`math suggestions stay out of raw ${command} blocks`, async () => {
+    // Exercise three caret positions and a fresh page load in one worksheet.
+    test.setTimeout(20_000);
+    const field = page.locator('math-field').first();
+    const block = field.locator('.mq-editable-field .mq-text-mode');
+    const latex = () => field.evaluate(el => (el as unknown as { value: string }).value);
+    const errors: Error[] = [];
+    const onError = (error: Error) => errors.push(error);
+    page.on('pageerror', onError);
+    try {
+      await page.keyboard.type(`\\${command}`);
+      await page.keyboard.press(command === 'python' ? '{' : 'Enter');
+      await page.keyboard.type('sin');
+      const original = `\\${command}{sin}`;
+      expect(await latex()).toBe(original);
+
+      for (const position of ['start', 'end', 'middle']) {
+        await page.keyboard.press(position === 'end' ? 'Control+End' : 'Control+Home');
+        await page.keyboard.press(position === 'end' ? 'ArrowLeft' : 'ArrowRight');
+        if (position === 'middle') await page.keyboard.press('ArrowRight');
+        await expect(block.locator('.mq-cursor')).toHaveCount(1);
+        await expect(field.locator('.mc-ac')).toBeHidden();
+        await page.keyboard.press('Control+Space');
+        await expect(field.locator('.mc-pick')).toBeHidden();
+
+        await openSearch(page);
+        await search(page).fill('fraction');
+        await expect(panel(page).locator('.help-foot')).toContainText('Enter pin');
+        const fraction = panel(page).getByRole('option').filter({ has: page.locator('.help-goal', { hasText: /^Fraction$/i }) });
+        await expect(fraction).toBeVisible();
+        if (position === 'middle') await fraction.click();
+        else await page.keyboard.press('Enter');
+        await expect(panel(page)).toBeVisible();
+        expect(await latex()).toBe(original);
+        await closeSearch(page);
+        await expect(block.locator('.mq-cursor')).toHaveCount(1);
+      }
+
+      await page.keyboard.type('!');
+      const edited = `\\${command}{s!in}`;
+      expect(await latex()).toBe(edited);
+      await page.keyboard.press('Control+End');
+      await page.keyboard.press('Control+Space');
+      await expect(field.locator('.mc-pick')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await page.reload();
+      await expect.poll(latex).toBe(edited);
+      expect(errors).toEqual([]);
+    } finally {
+      page.off('pageerror', onError);
+    }
+  });
+}
+
 test('Matrix help inserts an editable 2×2 template', async () => {
   await openSearch(page);
   await search(page).fill('matrix');

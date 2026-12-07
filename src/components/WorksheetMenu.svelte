@@ -12,6 +12,7 @@
   let renamingId = $state<string | null>(null);
   let renameValue = $state('');
   let confirmingDeleteId = $state<string | null>(null);
+  let trigger = $state<HTMLButtonElement | undefined>(undefined);
   let fileInput = $state<HTMLInputElement | undefined>(undefined);
 
   const close = () => {
@@ -21,8 +22,15 @@
   };
 
   function switchTo(id: string) {
-    appStore.switchWorksheet(id);
     close();
+    appStore.switchWorksheet(id);
+  }
+
+  function onKeydown(e: KeyboardEvent) {
+    if (!open || e.defaultPrevented || e.key !== 'Escape') return;
+    e.preventDefault();
+    close();
+    trigger?.focus();
   }
 
   function startRename(id: string, name: string) {
@@ -62,8 +70,11 @@
   }
 </script>
 
+<svelte:window onkeydown={onKeydown} />
+
 <div class="worksheets">
   <button
+    bind:this={trigger}
     class="worksheets-btn"
     title="Worksheets"
     aria-haspopup="menu"
@@ -96,7 +107,6 @@
                 autofocus
                 onkeydown={(e) => {
                   if (e.key === 'Enter') commitRename();
-                  if (e.key === 'Escape') renamingId = null;
                 }}
                 onblur={commitRename}
               />

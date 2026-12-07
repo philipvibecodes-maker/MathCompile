@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import { clearFirstCell, sharedPage, resetApp } from './helpers';
 
 // The matrix dimensions menu: a typed matrix-family command defers to a
@@ -129,6 +130,33 @@ test('ArrowUp/ArrowDown step the focused dimension', async () => {
   await expect(mf.locator('.mq-editable-field .mq-matrix td')).toHaveCount(3);
 });
 
+for (const dimension of ['rows', 'columns'] as const) {
+  test(`${dimension} stay within 1–50 in the input, preview, and inserted grid`, async () => {
+    const mf = cell(page);
+    const open = async () => {
+      await page.keyboard.type('\\pmatrix');
+      await page.keyboard.press('Enter');
+      await expect(menu(mf)).toBeVisible();
+    };
+    const input = menu(mf).getByRole('textbox', { name: dimension });
+    const grid = (scope: string) => mf.locator(`${scope} .mq-matrix tr`);
+    const count = (scope: string) =>
+      dimension === 'rows' ? grid(scope) : grid(scope).first().locator('td');
+
+    for (const [entered, key, size] of [['0', 'ArrowDown', 1], ['99', 'ArrowUp', 50]] as const) {
+      await open();
+      await input.fill(entered);
+      await expect(input).toHaveValue(String(size));
+      await input.press(key);
+      await expect(input).toHaveValue(String(size));
+      await expect(count('.mc-mat-prev')).toHaveCount(size);
+      await input.press('Enter');
+      await expect(count('.mq-editable-field')).toHaveCount(size);
+      await clearFirstCell(page);
+    }
+  });
+}
+
 test('Escape cancels and returns focus to the field', async () => {
   const mf = cell(page);
   await page.keyboard.type('\\pmatrix');
@@ -141,6 +169,35 @@ test('Escape cancels and returns focus to the field', async () => {
   expect(await cellValue(mf)).toBe('x');
 });
 
+test('converting a cell cancels pending matrix insertion and preserves selected source', async () => {
+  const mf = cell(page);
+  await page.keyboard.type('x+1');
+  const openOverSelection = async () => {
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.type('\\pmatrix');
+    await page.keyboard.press('Enter');
+    await expect(menu(mf).locator('.mc-mat-prev td').first()).toHaveText('x+1');
+  };
+
+  await openOverSelection();
+  await page.keyboard.press('Escape');
+  expect(await cellValue(mf)).toBe('x+1');
+  await openOverSelection();
+  await page.keyboard.press('Alt+m');
+  await expect(page.locator('.py-input')).toHaveValue('x+1');
+  await expect(page.locator('.py-input')).toBeFocused();
+  await page.keyboard.press('Alt+m');
+  await expect.poll(() => cellValue(mf)).toBe('x+1');
+
+  await page.getByTitle('Worksheets').click();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('menuitem', { name: 'Save to file' }).click(),
+  ]);
+  expect(JSON.parse(await readFile((await download.path())!, 'utf8')).cells[0].latex).toBe('x+1');
+  await page.reload();
+  await expect.poll(() => cellValue(mf)).toBe('x+1');
+});
 test('a typed \\begin{bmatrix} goes through the same menu', async () => {
   const mf = cell(page);
   await page.keyboard.type('\\begin{bmatrix}');

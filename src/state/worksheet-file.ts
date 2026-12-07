@@ -78,8 +78,7 @@ export function worksheetNameFromFile(
   embedded?: string,
 ): string {
   const stem = fileName
-    .replace(/\.mathcompile\.json$/i, '')
-    .replace(/\.json$/i, '')
+    .replace(/(?:\.mathcompile)?\.json$/i, '')
     .trim();
   return stem || embedded?.trim() || 'Imported';
 }

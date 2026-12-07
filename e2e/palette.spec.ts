@@ -95,10 +95,10 @@ test('clicking the backdrop closes the palette', async () => {
 
 test('empty query lists every command', async () => {
   await page.keyboard.press('Control+k');
-  // 25 fixed commands (including Markdown) + 3 enabled targets +
+  // 26 fixed commands (including both Markdown commands) + 3 enabled targets +
   // 1 worksheet switch + 1 goto
   // per cell (single cell, single worksheet here).
-  await expect(page.locator('.cmd-item')).toHaveCount(30);
+  await expect(page.locator('.cmd-item')).toHaveCount(31);
 });
 
 test('settings commands toggle the persisted options', async () => {

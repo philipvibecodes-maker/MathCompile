@@ -2143,6 +2143,7 @@ var __assign = (this && this.__assign) || function () {
             // MATHCOMPILE: >0 while a programmatic latex() (load/restore) is in
             // flight \u2014 the undo history rebases instead of recording (undo.ts).
             this.suspendHistory = 0;
+            this.restoringHistory = false;
             this.isMouseSelecting = false;
             this.textareaEventListeners = {};
             this.id = root.id;
@@ -2167,6 +2168,9 @@ var __assign = (this && this.__assign) || function () {
         };
         ControllerBase.prototype.handle = function (name, dir) {
             var _c;
+            // Undo/redo emits one edit after restoring both the math and caret.
+            if (name === 'edit' && this.restoringHistory)
+                return;
             var handlers = this.options.handlers;
             var handler = (_c = this.options.handlers) === null || _c === void 0 ? void 0 : _c.fns[name];
             if (handler) {
@@ -2549,6 +2553,9 @@ var __assign = (this && this.__assign) || function () {
                 this.__controller.cursor.clearSelection();
                 return this;
             };
+            EditableField.prototype.isInTextBlock = function () {
+                return this.__controller.cursor.parent.isTextBlock();
+            };
             EditableField.prototype.write = function (latex) {
                 this.__controller.writeLatex(latex);
                 this.__controller.scrollHoriz();
@@ -2616,6 +2623,13 @@ var __assign = (this && this.__assign) || function () {
                 for (var i = 0; i < text.length; i += 1)
                     this.__controller.typedText(text.charAt(i));
                 return this;
+            };
+            // MATHCOMPILE: let word autocomplete give set-builder navigation priority.
+            EditableField.prototype.moveAcrossSetBuilderSeparator = function (dir) {
+                var moved = this.__controller.moveAcrossSetBuilderSeparator(dir);
+                if (moved)
+                    this.__controller.scrollHoriz();
+                return moved;
             };
             // MATHCOMPILE: Enter semantics \u2014 matrix row inside a matrix,
             // \displaylines row split otherwise (src/commands/math/environments.ts).
@@ -3017,6 +3031,8 @@ var __assign = (this && this.__assign) || function () {
      * with here, and if necessary, the API updated.
      ************************************************/
     var saneKeyboardEvents = (function () {
+        var latexClipboardType = 'application/x-latex';
+        var displayLinesPrefix = '\\displaylines{';
         // The following [key values][1] map was compiled from the
         // [DOM3 Events appendix section on key codes][2] and
         // [a widely cited report on cross-browser tests of key codes][3],
@@ -3288,7 +3304,7 @@ var __assign = (this && this.__assign) || function () {
                     textarea.value = '';
             }
             function onPaste(e) {
-                var _c;
+                var _c, _d;
                 everyTick.trigger();
                 if (e.target !== textarea)
                     return;
@@ -3313,6 +3329,19 @@ var __assign = (this && this.__assign) || function () {
                     if (earlyReturn)
                         return;
                 }
+                // MATHCOMPILE: preserve the editable row grid when the clipboard
+                // carries the original LaTeX. Text destinations keep the plain form.
+                var latex = (_d = clipboardEvent === null || clipboardEvent === void 0 ? void 0 : clipboardEvent.clipboardData) === null || _d === void 0 ? void 0 : _d.getData(latexClipboardType);
+                if ((latex === null || latex === void 0 ? void 0 : latex.startsWith(displayLinesPrefix)) &&
+                    controller.KIND_OF_MQ !== 'TextField' &&
+                    !controller.options.statelessClipboard &&
+                    !controller.cursor.parent.isTextBlock()) {
+                    clipboardEvent === null || clipboardEvent === void 0 ? void 0 : clipboardEvent.preventDefault();
+                    if (textarea instanceof HTMLTextAreaElement)
+                        textarea.value = '';
+                    controller.paste(latex);
+                    return;
+                }
                 everyTick.listen(function pastedText() {
                     if (!(textarea instanceof HTMLTextAreaElement))
                         return;
@@ -3325,18 +3354,14 @@ var __assign = (this && this.__assign) || function () {
             function onInput(e) {
                 everyTick.trigger(e);
             }
-            // MATHCOMPILE: a selection covering a whole \displaylines grid
-            // copies the wrapper verbatim; it's an editing artifact, not part
-            // of the expression, so the clipboard gets one text line per row
-            // (`a\\\nb`). Only top-level `\\` pairs are row separators \u2014 `\\`
-            // inside braced groups or a \begin{\u2026}\u2026\end{\u2026} environment stays
-            // on its row.
+            // MATHCOMPILE: the plain-text flavor omits the outer \displaylines
+            // wrapper. Only top-level \\ pairs become text line breaks; nested
+            // groups and \begin{\u2026}\u2026\end{\u2026} environments stay on their row.
             function unwrapDisplaylines(text) {
-                var prefix = '\\displaylines{';
-                if (!text.startsWith(prefix))
+                if (!text.startsWith(displayLinesPrefix))
                     return text;
                 var depth = 0;
-                for (var i = prefix.length - 1; i < text.length; i++) {
+                for (var i = displayLinesPrefix.length - 1; i < text.length; i++) {
                     var ch = text[i];
                     if (ch === '{')
                         depth++;
@@ -3346,7 +3371,7 @@ var __assign = (this && this.__assign) || function () {
                             // only a wrapper covering the whole string unwraps
                             if (i !== text.length - 1)
                                 return text;
-                            var inner = text.slice(prefix.length, i);
+                            var inner = text.slice(displayLinesPrefix.length, i);
                             var out = '';
                             depth = 0;
                             // \begin{env}\u2026\end{env} rows keep their inner \\ separators
@@ -3383,9 +3408,9 @@ var __assign = (this && this.__assign) || function () {
                 if (e === null || e === void 0 ? void 0 : e.clipboardData) {
                     var selection = controller.exportLatexSelection().selection;
                     if (selection.startIndex !== selection.endIndex) {
-                        var text = unwrapDisplaylines(selection.latex.slice(selection.startIndex, selection.endIndex));
-                        e.clipboardData.setData('text/plain', text);
-                        e.clipboardData.setData('application/x-latex', text);
+                        var latex = selection.latex.slice(selection.startIndex, selection.endIndex);
+                        e.clipboardData.setData('text/plain', unwrapDisplaylines(latex));
+                        e.clipboardData.setData(latexClipboardType, latex);
                         e.preventDefault();
                     }
                 }
@@ -3866,9 +3891,45 @@ var __assign = (this && this.__assign) || function () {
         Controller_keystroke.prototype.keystroke = function (key, evt) {
             this.cursor.parent.keystroke(key, evt, this.getControllerSelf());
         };
+        // MATHCOMPILE: treat the two sides of a set-builder separator as
+        // navigation fields. Search only the nearest enclosing curly group;
+        // nested tuples may be skipped, while fraction/grid Tab behavior stays.
+        Controller_keystroke.prototype.moveAcrossSetBuilderSeparator = function (dir) {
+            var cursor = this.cursor;
+            if (cursor.selection)
+                return false;
+            var block = cursor.parent;
+            var branch;
+            while (block && block !== this.root) {
+                var owner = block.parent;
+                if (owner instanceof Bracket &&
+                    owner.sides[L].ch === '{' && owner.sides[R].ch === '}') {
+                    for (var node = branch ? branch[dir] : cursor[dir]; node; node = node[dir]) {
+                        var latex = node.latex().trim();
+                        if (latex === '\\mid' ||
+                            /^\\(?:operatorname|text|mathrm)\{\s*s\.\s*t\.\s*\}$/.test(latex)) {
+                            this.notify('move');
+                            cursor.insDirOf(dir, node);
+                            this.aria.queue('such that');
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+                if (!block.isCommandArgument || !(owner instanceof MathCommand) || owner.numBlocks() > 1)
+                    return false;
+                branch = owner;
+                block = owner.parent;
+            }
+            return false;
+        };
         Controller_keystroke.prototype.escapeDir = function (dir, _key, e) {
             prayDirection(dir);
             var cursor = this.cursor;
+            if ((_key === 'Tab' || _key === 'Shift-Tab') && this.moveAcrossSetBuilderSeparator(dir)) {
+                e === null || e === void 0 ? void 0 : e.preventDefault();
+                return this;
+            }
             // MATHCOMPILE: a caret in the dir-edge cell of a grid that fills
             // the root (\displaylines) can't step out to the root edge \u2014
             // Cursor::rootEdgeEnd snaps it back \u2014 so it counts as root-level
@@ -4965,15 +5026,21 @@ var __assign = (this && this.__assign) || function () {
         };
         Controller_undo.prototype.restoreHistoryEntry = function (entry) {
             this.suspendHistory++;
+            this.restoringHistory = true;
             try {
                 this.renderLatexMath(entry.latex);
+                this.lastEdit = entry;
+                restoreCaretPath(this.getControllerSelf(), entry.caret);
+                this.cursor.show();
+                // A full rebuild can reflow the root more than once, while the
+                // trailing-number fast path never reflows it.
+                this.restoringHistory = false;
+                this.handle('edit');
             }
             finally {
+                this.restoringHistory = false;
                 this.suspendHistory--;
             }
-            this.lastEdit = entry;
-            restoreCaretPath(this.getControllerSelf(), entry.caret);
-            this.cursor.show();
         };
         return Controller_undo;
     }(Controller_latex));
@@ -5518,7 +5585,12 @@ var __assign = (this && this.__assign) || function () {
                 }
             }
             // FIXME: this always inserts math or a TextBlock, even in a RootTextBlock
-            this.writeLatex(text).cursor.show();
+            var cursor = this.writeLatex(text).cursor.show();
+            // MATHCOMPILE: a pasted displaylines grid that fills the field ends
+            // inside its last row, just like the field's right edge.
+            var rowEnd = cursor.rootEdgeEnd(R);
+            if (rowEnd)
+                cursor.insAtRightEnd(rowEnd);
             this.scrollHoriz();
             if (this.options && this.options.onPaste) {
                 this.options.onPaste();
@@ -5994,6 +6066,8 @@ var __assign = (this && this.__assign) || function () {
         __extends(MathBlock, _super);
         function MathBlock() {
             var _this = _super !== null && _super.apply(this, arguments) || this;
+            // MATHCOMPILE: grid cells contain expressions, not LaTeX argument groups.
+            _this.isCommandArgument = true;
             _this.ariaLabel = 'block';
             return _this;
         }
@@ -6156,7 +6230,7 @@ var __assign = (this && this.__assign) || function () {
             // command. (Bracket blocks keep the pair/close behavior, and `{`/`}`
             // elsewhere keep making real braces.)
             var owner = this.parent;
-            if (owner instanceof MathCommand && !(owner instanceof Bracket)) {
+            if (this.isCommandArgument && owner instanceof MathCommand && !(owner instanceof Bracket)) {
                 if (ch === '{' && this.isEmpty() && !cursor[L] && !cursor.selection) {
                     return;
                 }
@@ -9258,6 +9332,7 @@ var __assign = (this && this.__assign) || function () {
                 // be set by createLeftOf or parser
                 'span', { class: 'mq-non-leaf mq-bracket-container' }, [
                     h('span', {
+                        'data-mq-delimiter': _this.sides[L].ch,
                         style: 'width:' + leftSymbol.width,
                         class: 'mq-scaled mq-bracket-l mq-paren' +
                             (_this.side === R ? ' mq-ghost' : '')
@@ -9270,6 +9345,7 @@ var __assign = (this && this.__assign) || function () {
                         class: 'mq-bracket-middle mq-non-leaf'
                     }, blocks[0]),
                     h('span', {
+                        'data-mq-delimiter': _this.sides[R].ch,
                         style: 'width:' + rightSymbol.width,
                         class: 'mq-scaled mq-bracket-r mq-paren' +
                             (_this.side === L ? ' mq-ghost' : '')
@@ -9318,8 +9394,16 @@ var __assign = (this && this.__assign) || function () {
             return _super.prototype.mathspeak.call(this);
         };
         Bracket.prototype.matchBrack = function (opts, expectedSide, node) {
+            // MATHCOMPILE: a pipe inside a set opens absolute value; it must
+            // not consume the ghost curly brace (nor may a brace close a pipe).
+            var mine = this.sides[this.side].ch;
+            var theirs = node instanceof Bracket && node.side
+                ? node.sides[node.side].ch : undefined;
+            var braceAndPipe = (mine === '|' && (theirs === '{' || theirs === '}')) ||
+                (theirs === '|' && (mine === '{' || mine === '}'));
             // return node iff it's a matching 1-sided bracket of expected side (if any)
-            return (node instanceof Bracket &&
+            return (!braceAndPipe &&
+                node instanceof Bracket &&
                 node.side &&
                 node.side !== -expectedSide &&
                 (!opts.restrictMismatchedBrackets ||
@@ -9471,6 +9555,7 @@ var __assign = (this && this.__assign) || function () {
             var symbol = this.getSymbol(side);
             brackFrag.children().replaceWith(domFrag(symbol.html()));
             brackFrag.oneElement().style.width = symbol.width;
+            brackFrag.oneElement().setAttribute('data-mq-delimiter', this.sides[side || R].ch);
             if (side === L) {
                 var next = brackFrag.next();
                 if (!next.isEmpty()) {
@@ -11155,6 +11240,20 @@ var __assign = (this && this.__assign) || function () {
     LatexCmds.gradient = function () {
         return new GradientAlias('\\nabla ', h('span', {}, [h.entityText('&nabla;')]), '\u2207', 'gradient');
     };
+    // Override TeX's macro assignment with the worksheet assumption marker.
+    var LetAlias = /** @class */ (function (_super) {
+        __extends(LetAlias, _super);
+        function LetAlias() {
+            return _super !== null && _super.apply(this, arguments) || this;
+        }
+        LetAlias.prototype.createLeftOf = function (cursor) {
+            cursor.parent.writeLatex(cursor, '\\text{let}\\ ');
+        };
+        return LetAlias;
+    }(MQSymbol));
+    LatexCmds.let = function () {
+        return new LetAlias('\\text{let}', h('span', { class: 'mq-text-mode' }, [h.text('let')]), 'let', 'let');
+    };
     //======================================================================
     //  \plot \u2014 insertion alias for \text{plot}
     //======================================================================
@@ -11199,6 +11298,41 @@ var __assign = (this && this.__assign) || function () {
     }(MQSymbol));
     LatexCmds.for = function () {
         return new ForAlias('\\text{for}', h('span', { class: 'mq-text-mode' }, [h.text('for')]), 'for', 'for');
+    };
+    //======================================================================
+    //  Set-builder separators \u2014 where \u2192 \mid, st \u2192 upright s.t.
+    //======================================================================
+    // The help topic inserts a complete editable template, with the caret
+    // before the separator so typing fills the element first.
+    var SetBuilderAlias = /** @class */ (function (_super) {
+        __extends(SetBuilderAlias, _super);
+        function SetBuilderAlias() {
+            return _super !== null && _super.apply(this, arguments) || this;
+        }
+        SetBuilderAlias.prototype.createLeftOf = function (cursor) {
+            cursor.parent.writeLatex(cursor, '\\left\\{\\mid\\right\\}');
+            var bracket = cursor[L];
+            if (bracket instanceof Bracket)
+                cursor.insAtLeftEnd(bracket.getEnd(L));
+        };
+        return SetBuilderAlias;
+    }(MQSymbol));
+    LatexCmds.setbuilder = function () {
+        return new SetBuilderAlias('\\left\\{\\mid\\right\\}', h('span', {}, [h.text('{\u2223}')]), '{|}', 'set builder');
+    };
+    LatexCmds.where = LatexCmds.mid;
+    var SuchThatAlias = /** @class */ (function (_super) {
+        __extends(SuchThatAlias, _super);
+        function SuchThatAlias() {
+            return _super !== null && _super.apply(this, arguments) || this;
+        }
+        SuchThatAlias.prototype.createLeftOf = function (cursor) {
+            cursor.parent.writeLatex(cursor, '\\operatorname{s.t.}');
+        };
+        return SuchThatAlias;
+    }(MQSymbol));
+    LatexCmds.st = function () {
+        return new SuchThatAlias('\\operatorname{s.t.}', h('span', { class: 'mq-operatorname mq-roman mq-font' }, [h.text('s.t.')]), 's.t.', 'such that');
     };
     //======================================================================
     //  \dotproduct \u2014 insertion alias for \bullet

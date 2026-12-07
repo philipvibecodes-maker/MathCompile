@@ -195,8 +195,12 @@ export class AppStore {
   }
 
   switchWorksheet(id: string) {
-    if (id === this.activeWorksheetId) return;
+    if (id === this.activeWorksheetId) {
+      this.focusCell(this.focusedId);
+      return;
+    }
     if (!this.worksheets.some((w) => w.id === id)) return;
+    this.fields.get(this.focusedId)?.cancelPendingEdit?.();
     flushPendingCells();
     this.cells = hydrateCells(loadWorksheetCells(id) ?? []);
     this.activeWorksheetId = id;
@@ -316,6 +320,7 @@ export class AppStore {
   setCellKind(id: number, kind: CellKind) {
     const c = this.cells.find((e) => e.id === id);
     if (!c || c.kind === kind) return;
+    this.fields.get(id)?.cancelPendingEdit?.();
     const inactive = { ...c.inactiveSources, [c.kind]: c.latex };
     c.latex = inactive[kind] ?? c.latex;
     delete inactive[kind];
@@ -354,10 +359,11 @@ export class AppStore {
     return this.addCell(afterId, '', 'markdown');
   }
 
-  removeCell(id: number) {
+  removeCell(id: number, direction: 'forward' | 'backward' = 'forward') {
     const idx = this.cells.findIndex((e) => e.id === id);
     if (idx < 0) return;
-    const next = this.cells[idx + 1] ?? this.cells[idx - 1];
+    const offset = direction === 'backward' ? -1 : 1;
+    const next = this.cells[idx + offset] ?? this.cells[idx - offset];
     if (next) {
       this.cells.splice(idx, 1);
       if (this.focusedId === id) this.focusCell(next.id);
@@ -376,8 +382,8 @@ export class AppStore {
     if (cur) this.addCell(cur.id, cur.latex, cur.kind, cur.inactiveSources);
   }
 
-  deleteFocused() {
-    this.removeCell(this.focusedId);
+  deleteFocused(direction?: 'forward' | 'backward') {
+    this.removeCell(this.focusedId, direction);
   }
 
   clearAll() {
@@ -418,6 +424,10 @@ export class AppStore {
   // Help-search insertion: writes a topic's latex into the focused
   // cell at the caret. False when nothing writable is focused (e.g. a
   // python cell), so the caller can fall back to pinning.
+  canInsertHelpLatex(): boolean {
+    return this.fields.get(this.focusedId)?.canInsertLatex?.() ?? false;
+  }
+
   insertHelpLatex(latex: string): boolean {
     return this.fields.get(this.focusedId)?.insertLatex?.(latex) ?? false;
   }

@@ -286,7 +286,9 @@ class TextBlock extends MQNode {
 
   blur(cursor: Cursor) {
     MathBlock.prototype.blur.call(this, cursor);
-    if (!cursor) return;
+    // Textarea blur can hide the caret while it still points into this
+    // block. Keep its pieces until the caret actually moves out.
+    if (!cursor || cursor.parent === this) return;
     if (this.textContents() === '') {
       this.remove();
       if (cursor[L] === this) cursor[L] = this[L];

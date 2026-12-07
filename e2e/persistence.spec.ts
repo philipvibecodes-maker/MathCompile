@@ -43,6 +43,32 @@ test('typed cells are restored after reload', { tag: '@smoke' }, async () => {
   expect(await cellValue(cell(page, 1))).toBe('y^{2}');
 });
 
+test('numeric undo and redo sync the editor, output and saved source', async () => {
+  const field = cell(page, 0);
+  const output = page.locator('.cell-latex').first();
+  await field.focus();
+  await page.keyboard.type('1');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.type('2');
+  await expect(output).toHaveText('21');
+
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(output).toHaveText('1');
+  expect(await cellValue(field)).toBe('1');
+  await waitStored(page, '"latex":"1"');
+
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(output).toHaveText('21');
+  expect(await cellValue(field)).toBe('21');
+  await waitStored(page, '"latex":"21"');
+
+  await page.keyboard.press('ControlOrMeta+z');
+  await waitStored(page, '"latex":"1"');
+  await page.reload();
+  await expect(output).toHaveText('1');
+  expect(await cellValue(field)).toBe('1');
+});
+
 test('deleted cells stay deleted after reload', async () => {
   await page.locator('.add-expr').click();
   await cell(page, 1).pressSequentially('z', { delay: 40 });

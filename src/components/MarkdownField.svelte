@@ -93,7 +93,7 @@
       if ((event.key === 'Backspace' || event.key === 'Delete') && !instance.getValue().trim()) {
         event.preventDefault();
         event.stopPropagation();
-        appStore.deleteFocused();
+        appStore.deleteFocused(event.key === 'Backspace' ? 'backward' : 'forward');
       } else if (selection.ranges.length === 1 && selection.main.empty) {
         const line = doc.lineAt(selection.main.head);
         const direction = event.key === 'ArrowUp' && line.number === 1 ? 'up'

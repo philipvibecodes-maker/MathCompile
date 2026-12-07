@@ -443,7 +443,8 @@ class PythonBlock extends TextBlock {
 
   blur(cursor?: Cursor) {
     MathBlock.prototype.blur.call(this, cursor);
-    if (!cursor) return;
+    // Like TextBlock, keep the caret's text pieces through textarea blur.
+    if (!cursor || cursor.parent === this) return;
     // An empty block stays — \python{} is a real cell (the delimiters are
     // visible chrome, so nothing reads as missing), unlike \text which
     // self-removes.
