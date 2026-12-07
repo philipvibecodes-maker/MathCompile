@@ -47,6 +47,23 @@ test('caret inside a matrix shows row/column editing hints', async () => {
   await expect(help(mf)).toContainText('delete column');
 });
 
+test('an open command inside a matrix shows command hints until accepted', async () => {
+  const mf = cell(page);
+  await setValue(mf, '\\begin{pmatrix}a\\end{pmatrix}');
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('ArrowLeft');
+  await expect(help(mf)).toContainText('add row below');
+
+  await page.keyboard.type('\\sqrt');
+  await expect(help(mf)).toContainText('accept the suggestion');
+  await expect(help(mf)).not.toContainText('add row below');
+  await page.keyboard.press('Enter');
+  const matrix = mf.locator('.mq-editable-field .mq-matrix');
+  await expect(matrix.locator('tr')).toHaveCount(1);
+  await expect(matrix.locator('.mq-sqrt-stem')).toBeVisible();
+  await expect(help(mf)).toContainText('add row below');
+});
+
 test('caret left of a matrix shows determinant and trace hints', async () => {
   const mf = cell(page);
   await setValue(mf, '\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}');

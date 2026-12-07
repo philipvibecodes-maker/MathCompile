@@ -43,6 +43,32 @@ test('typed cells are restored after reload', { tag: '@smoke' }, async () => {
   expect(await cellValue(cell(page, 1))).toBe('y^{2}');
 });
 
+test('numeric undo and redo sync the editor, output and saved source', async () => {
+  const field = cell(page, 0);
+  const output = page.locator('.cell-latex').first();
+  await field.focus();
+  await page.keyboard.type('1');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.type('2');
+  await expect(output).toHaveText('21');
+
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(output).toHaveText('1');
+  expect(await cellValue(field)).toBe('1');
+  await waitStored(page, '"latex":"1"');
+
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(output).toHaveText('21');
+  expect(await cellValue(field)).toBe('21');
+  await waitStored(page, '"latex":"21"');
+
+  await page.keyboard.press('ControlOrMeta+z');
+  await waitStored(page, '"latex":"1"');
+  await page.reload();
+  await expect(output).toHaveText('1');
+  expect(await cellValue(field)).toBe('1');
+});
+
 test('deleted cells stay deleted after reload', async () => {
   await page.locator('.add-expr').click();
   await cell(page, 1).pressSequentially('z', { delay: 40 });
@@ -102,6 +128,49 @@ test('smart mode preference survives reload', async () => {
   await page.waitForSelector('math-field');
   await expect(page.locator('.option-checkbox input')).not.toBeChecked();
 });
+
+for (const failure of ['getter', 'getItem', 'setItem'] as const) {
+  test(`the worksheet and theme remain usable when storage ${failure} throws`, async () => {
+    await page.keyboard.type('z+2');
+    await waitStored(page, 'z+2');
+    await page.evaluate(() => localStorage.removeItem('mathcompile-theme'));
+    const errors: Error[] = [];
+    const onError = (error: Error) => errors.push(error);
+    page.on('pageerror', onError);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    const property = failure === 'getter' ? 'localStorage' : failure;
+    const descriptor = failure === 'getter' ? 'get' : 'value';
+    try {
+      await page.route(page.url(), async route => {
+        const response = await route.fetch();
+        const html = await response.text();
+        await route.fulfill({
+          response,
+          body: html.replace('<head>', `<head><script>
+            Object.defineProperty(${failure === 'getter' ? 'window' : 'Storage.prototype'}, '${property}', {
+              ${descriptor}() { throw new DOMException('Storage denied', 'SecurityError'); }
+            });
+          </script>`),
+        });
+      }, { times: 1 });
+      await page.reload();
+      const theme = page.locator('html');
+      await expect(theme).toHaveAttribute('data-theme', 'dark');
+      await clearFirstCell(page);
+      await page.keyboard.type('x+1');
+      expect(await cellValue(cell(page, 0))).toBe('x+1');
+      await page.locator('.theme-toggle').click();
+      await expect(theme).toHaveAttribute('data-theme', 'light');
+      await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+      expect(errors).toEqual([]);
+    } finally {
+      page.off('pageerror', onError);
+      await page.emulateMedia({ colorScheme: null });
+      await page.reload();
+    }
+    await expect.poll(() => cellValue(cell(page, 0))).toBe('z+2');
+  });
+}
 
 test('a stale tab cannot overwrite the saved output target', async () => {
   const [staleTab] = await Promise.all([

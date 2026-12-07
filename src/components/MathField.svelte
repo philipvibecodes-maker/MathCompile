@@ -30,7 +30,7 @@
       onChange: (latex) => appStore.setLatex(id, latex),
       onNewCell: () => appStore.addCell(id),
       onMoveOut: (dir) => appStore.moveOut(id, dir),
-      onDeleteOut: () => appStore.deleteFocused(),
+      onDeleteOut: (direction) => appStore.deleteFocused(direction),
       onFocus: () => appStore.noteFocus(id),
       ownsFocus: () => appStore.focusedId === id,
       onCaretContext: (ctx) => {

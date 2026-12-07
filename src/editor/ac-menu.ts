@@ -9,6 +9,7 @@ import {
   type CompletionContext,
 } from './caret-context';
 import { mountStaticMath } from './static-math';
+import { revealInPopup } from './popup-scroll';
 import { isMqKeyTarget, type MathFieldElement } from './math-field';
 import {
   loadCompletionUsage,
@@ -77,6 +78,7 @@ export function attachAutocompleteMenu(field: MathFieldElement) {
       !ae.closest('.mq-textarea')
     )
       return hide();
+    if (field.isRawTextCaret) return hide();
     ctx = readCompletionContext(field);
     if (!ctx || suppressed) return hide();
     if (ctx.kind === 'word' && ctx.prefix.length < 2) return hide();
@@ -91,20 +93,22 @@ export function attachAutocompleteMenu(field: MathFieldElement) {
       Math.min(ctx.anchor.left - fr.left, fr.width - menu.offsetWidth - 4),
     )}px`;
     menu.hidden = false;
+    revealInPopup(menu, menu.children[sel]);
   };
 
   const accept = (item: CompletionItem) => {
     const mq = field.mq;
-    if (!mq || !ctx) return;
-    if (ctx.kind === 'command') acceptCommandCompletion(mq, item, ctx.prefix);
+    if (!mq || !ctx || field.isRawTextCaret) return hide();
+    if (ctx.kind === 'command') acceptCommandCompletion(mq, item, ctx);
     else acceptWordCompletion(mq, item, ctx.prefix);
     recordCompletionUse(item.name);
     hide();
   };
 
   const onKeydown = (e: KeyboardEvent) => {
-    if (!isMqKeyTarget(e.target)) return;
+    if (e.defaultPrevented || !isMqKeyTarget(e.target)) return;
     if (menu.hidden) return;
+    if (field.isRawTextCaret) return hide();
     // A word suggestion must not steal Tab from a set-builder field jump.
     // Explicit backslash-command inputs still accept their completion.
     if (e.key === 'Tab' && ctx?.kind === 'word' &&
@@ -121,6 +125,7 @@ export function attachAutocompleteMenu(field: MathFieldElement) {
       items.forEach((_, i) =>
         menu.children[i]?.classList.toggle('sel', i === sel),
       );
+      revealInPopup(menu, menu.children[sel]);
     } else if (e.key === 'Enter' || e.key === 'Tab') {
       e.preventDefault();
       e.stopPropagation();
@@ -141,7 +146,8 @@ export function attachAutocompleteMenu(field: MathFieldElement) {
   };
   const onKeyup = () => refresh();
   const onFocusOut = () => hide();
-  const onWindowChange = () => {
+  const onWindowChange = (e: Event) => {
+    if (e.target === menu) return;
     if (!menu.hidden) refresh();
   };
 

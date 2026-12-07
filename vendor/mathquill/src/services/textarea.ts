@@ -267,7 +267,11 @@ class Controller extends Controller_scrollHoriz {
       }
     }
     // FIXME: this always inserts math or a TextBlock, even in a RootTextBlock
-    this.writeLatex(text).cursor.show();
+    const cursor = this.writeLatex(text).cursor.show();
+    // MATHCOMPILE: a pasted displaylines grid that fills the field ends
+    // inside its last row, just like the field's right edge.
+    const rowEnd = cursor.rootEdgeEnd(R);
+    if (rowEnd) cursor.insAtRightEnd(rowEnd);
     this.scrollHoriz();
     if (this.options && this.options.onPaste) {
       this.options.onPaste();

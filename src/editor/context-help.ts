@@ -77,8 +77,8 @@ export function readHelpContext(field: HTMLElement): HelpContext | null {
   const cursor = field.querySelector<HTMLElement>('.mq-cursor');
   if (!cursor) return null;
 
-  if (cursor.closest('.mq-matrix')) return 'inside-matrix';
   if (cursor.closest('.mq-latex-command-input')) return 'command-input';
+  if (cursor.closest('.mq-matrix')) return 'inside-matrix';
   // Delimiter metadata comes from the rendered bracket glyphs, including
   // ghost braces. Walk outward so nested tuples/absolute values keep the
   // enclosing set's guidance; command inputs and matrix cells keep theirs.

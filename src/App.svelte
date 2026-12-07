@@ -13,8 +13,8 @@
   import HelpSearch from './components/HelpSearch.svelte';
   import HowToGuide from './components/HowToGuide.svelte';
   import WorksheetMenu from './components/WorksheetMenu.svelte';
-  import { appStore, THEME_STORAGE_KEY } from './state/store.svelte';
-  import { savePrefs } from './state/persistence';
+  import { appStore } from './state/store.svelte';
+  import { savePrefs, saveTheme } from './state/persistence';
   import { copyableLatex, displayLatex } from './compile/latex';
   import { calcEngine, prewarm } from './calc/calculator.svelte.ts';
   import { buildCommands } from './commands';
@@ -31,9 +31,36 @@
   // --fade-ms for CSS mount animations.
   let settingsOpen = $state(false);
 
-  // Output column width (% of the row's flex width) — only the python
-  // target's two-column layout uses it; its .col-resize divider drags it.
+  // All dividers in the two-column layout share one output width.
+  const MIN_OUTPUT_PCT = 15;
+  const MAX_OUTPUT_PCT = 60;
+  const OUTPUT_PCT_STEP = 5;
   let outputPct = $state(50);
+
+  function resizeOutput(pct: number) {
+    outputPct = Math.min(MAX_OUTPUT_PCT, Math.max(MIN_OUTPUT_PCT, pct));
+  }
+
+  function onColResizeKeydown(e: KeyboardEvent) {
+    // The output column is to the right of the divider.
+    switch (e.key) {
+      case 'ArrowLeft':
+        resizeOutput(outputPct + OUTPUT_PCT_STEP);
+        break;
+      case 'ArrowRight':
+        resizeOutput(outputPct - OUTPUT_PCT_STEP);
+        break;
+      case 'Home':
+        resizeOutput(MIN_OUTPUT_PCT);
+        break;
+      case 'End':
+        resizeOutput(MAX_OUTPUT_PCT);
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+  }
 
   function startColDrag(e: PointerEvent) {
     const handle = e.currentTarget as HTMLElement;
@@ -48,7 +75,7 @@
     handle.classList.add('dragging');
     const move = (ev: PointerEvent) => {
       const pct = ((startW + startX - ev.clientX) / rowW) * 100;
-      outputPct = Math.min(60, Math.max(15, pct));
+      resizeOutput(pct);
     };
     const done = () => {
       handle.classList.remove('dragging');
@@ -199,7 +226,7 @@
   $effect(() => {
     const theme = appStore.darkMode ? 'dark' : 'light';
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem(THEME_STORAGE_KEY, theme);
+    saveTheme(theme);
   });
 
   $effect(() =>
@@ -616,17 +643,25 @@
                 <CalcOutput {cell} index={i} />
               {/if}
             </div>
-            {#if appStore.target !== 'calculator' && cell.kind !== 'markdown'}
+            {#if (appStore.target === 'latex' || appStore.target === 'python') && cell.kind !== 'markdown'}
+              <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (A focusable ARIA separator is a splitter widget.) -->
               <div
                 class="col-resize"
                 role="separator"
+                tabindex="0"
                 aria-orientation="vertical"
                 aria-label="Resize output column"
+                aria-controls={`cell-output-${cell.id}`}
+                aria-valuemin={MIN_OUTPUT_PCT}
+                aria-valuemax={MAX_OUTPUT_PCT}
+                aria-valuenow={Math.round(outputPct)}
+                aria-valuetext={Math.round(outputPct) + '%'}
+                onkeydown={onColResizeKeydown}
                 onpointerdown={startColDrag}
               ></div>
             {/if}
             {#if cell.kind !== 'markdown' && appStore.target === 'latex'}
-              <div class="cell-output">
+              <div class="cell-output" id={`cell-output-${cell.id}`}>
                 {#if cell.kind === 'python'}
                   <div class="cell-code-body">
                     <code class="cell-python"
@@ -648,7 +683,7 @@
                 {/if}
               </div>
             {:else if cell.kind !== 'markdown' && appStore.target === 'python'}
-              <div class="cell-output cell-code">
+              <div class="cell-output cell-code" id={`cell-output-${cell.id}`}>
                 <div class="cell-code-body">
                   <code class="cell-python"
                     >{#each highlightPython(compiled?.importLine ?? '') as tok, j (j)}<span
@@ -707,7 +742,12 @@
               class="expr-delete"
               title="Delete expression"
               aria-label="Delete expression"
-              onclick={() => appStore.removeCell(cell.id)}>×</button
+              onclick={(event) => {
+                const restoreFocus = appStore.focusedId !== cell.id &&
+                  document.activeElement === event.currentTarget;
+                appStore.removeCell(cell.id);
+                if (restoreFocus) appStore.focusCell(appStore.focusedId);
+              }}>×</button
             >
           </li>
         {/each}

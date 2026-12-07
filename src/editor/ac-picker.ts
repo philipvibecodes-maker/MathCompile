@@ -4,14 +4,12 @@ import {
   type CompletionItem,
 } from './completions';
 import { mountStaticMath } from './static-math';
+import { revealInPopup } from './popup-scroll';
 import {
   loadCompletionUsage,
   recordCompletionUse,
 } from '../state/persistence';
-import {
-  pointerRecentlyDown,
-  type MathFieldElement,
-} from './math-field';
+import { isMqKeyTarget, type MathFieldElement } from './math-field';
 
 // On-demand symbol picker: Ctrl+Space opens a searchable grid anchored
 // under the caret with rendered previews of every candidate command.
@@ -79,7 +77,7 @@ export function attachSymbolPicker(field: MathFieldElement) {
       : matchCompletions('', COMPLETIONS.length, usage);
     sel = Math.min(sel, Math.max(0, items.length - 1));
     grid.replaceChildren(...items.map(card));
-    if (items[sel]) grid.children[sel]?.scrollIntoView({ block: 'nearest' });
+    revealInPopup(grid, grid.children[sel]);
   };
 
   const open = () => {
@@ -87,16 +85,20 @@ export function attachSymbolPicker(field: MathFieldElement) {
     const anchor =
       cursor?.getBoundingClientRect() ?? field.getBoundingClientRect();
     const fr = field.getBoundingClientRect();
-    wrap.style.top = `${anchor.bottom - fr.top + 4}px`;
-    wrap.style.left = `${Math.max(
-      0,
-      Math.min(anchor.left - fr.left, fr.width - wrap.offsetWidth - 4),
-    )}px`;
     wrap.hidden = false;
     input.value = '';
     sel = 0;
     render();
-    input.focus();
+    const height = wrap.offsetHeight;
+    const fitsAbove = anchor.top >= height + 4;
+    const fitsBelow = window.innerHeight - anchor.bottom >= height + 4;
+    const top = !fitsBelow && fitsAbove ? anchor.top - height - 4 : anchor.bottom + 4;
+    wrap.style.top = `${top - fr.top}px`;
+    wrap.style.left = `${Math.max(
+      0,
+      Math.min(anchor.left - fr.left, fr.width - wrap.offsetWidth - 4),
+    )}px`;
+    input.focus({ preventScroll: true });
   };
 
   const close = (refocus = true) => {
@@ -105,21 +107,23 @@ export function attachSymbolPicker(field: MathFieldElement) {
   };
 
   const accept = (item: CompletionItem) => {
+    // Return focus to the field before insertion. A matrix command can
+    // then hand it off to the dimensions menu.
+    close();
     const mq = field.mq;
-    if (mq) {
-      mq.focus();
+    if (mq && !field.isRawTextCaret) {
       mq.cmd('\\' + item.name);
       recordCompletionUse(item.name);
     }
-    close();
   };
 
   const move = (delta: number) => {
+    if (!items.length) return;
     sel = (sel + delta + items.length) % items.length;
     items.forEach((_, i) =>
       grid.children[i]?.classList.toggle('sel', i === sel),
     );
-    grid.children[sel]?.scrollIntoView({ block: 'nearest' });
+    revealInPopup(grid, grid.children[sel]);
   };
 
   const onFieldKeydown = (e: KeyboardEvent) => {
@@ -131,7 +135,7 @@ export function attachSymbolPicker(field: MathFieldElement) {
     ) {
       e.preventDefault();
       e.stopPropagation();
-      if (wrap.hidden) open();
+      if (wrap.hidden && isMqKeyTarget(e.target) && !field.isRawTextCaret) open();
     }
   };
 
@@ -153,15 +157,11 @@ export function attachSymbolPicker(field: MathFieldElement) {
     sel = 0;
     render();
   };
-  const onBlur = (e: FocusEvent) => {
-    // relatedTarget = a real click-away target; a fresh pointerdown =
-    // a click on non-focusable space — both mean the user aimed
-    // elsewhere, close without stealing focus back. A bare blur with
-    // neither is programmatic (Vimium's Escape blurs the input and
-    // eats the keydown): dismiss and refocus the field.
-    close(e.relatedTarget === null && !pointerRecentlyDown());
-  };
-  const onWindowChange = () => {
+  // attachField restores focus after a pointerless blur if the field
+  // still owns focus. During teardown this handler only closes the picker.
+  const onBlur = () => close(false);
+  const onWindowChange = (e: Event) => {
+    if (e.target instanceof Node && wrap.contains(e.target)) return;
     if (!wrap.hidden) close(false);
   };
 

@@ -8,12 +8,10 @@ import type { CompletionItem } from './completions';
 //   (.mq-latex-command-input); the prefix is the letters typed so far.
 // - 'word': a run of plain <var> letters immediately left of the caret
 //   (smart-mode typing). Completing replaces the run with a command.
-export interface CompletionContext {
-  kind: 'command' | 'word';
-  prefix: string;
-  /** Rect to anchor a popup under/next to. */
-  anchor: DOMRect;
-}
+export type CompletionContext = { prefix: string; anchor: DOMRect } & (
+  | { kind: 'command'; lettersBeforeCaret: number }
+  | { kind: 'word' }
+);
 
 const BLOCKS_WORD_RUN = '.mq-text-mode, .mq-matrix, .mq-smallmatrix';
 
@@ -31,11 +29,17 @@ export function readCompletionContext(
     // typed-letter spans plus the cursor element.
     const block = cmdInput.lastElementChild;
     let prefix = '';
+    let lettersBeforeCaret = 0;
     for (const child of Array.from(block?.children ?? [])) {
-      if (!child.classList.contains('mq-cursor'))
-        prefix += child.textContent ?? '';
+      if (child === cursor) lettersBeforeCaret = prefix.length;
+      else prefix += child.textContent ?? '';
     }
-    return { kind: 'command', prefix, anchor: cmdInput.getBoundingClientRect() };
+    return {
+      kind: 'command',
+      prefix,
+      lettersBeforeCaret,
+      anchor: cmdInput.getBoundingClientRect(),
+    };
   }
 
   if (cursor.closest(BLOCKS_WORD_RUN)) return null;
@@ -57,14 +61,22 @@ export function readCompletionContext(
   return { kind: 'word', prefix, anchor: cursor.getBoundingClientRect() };
 }
 
-// Accept a candidate on the `\` surface: fill the remaining letters into
-// the open command input, then render it exactly like pressing Enter.
+// Edit the open command input in place so it retains any expression
+// selected before typing the backslash.
 export function acceptCommandCompletion(
   mq: MQ,
   item: CompletionItem,
-  prefix: string,
+  { prefix, lettersBeforeCaret }: Extract<CompletionContext, { kind: 'command' }>,
 ) {
-  mq.typedText(item.name.slice(prefix.length));
+  if (lettersBeforeCaret === prefix.length && item.name.startsWith(prefix)) {
+    mq.typedText(item.name.slice(prefix.length));
+  } else {
+    const keys =
+      'Backspace '.repeat(lettersBeforeCaret) +
+      'Del '.repeat(prefix.length - lettersBeforeCaret);
+    mq.keystroke(keys.trim());
+    mq.typedText(item.name);
+  }
   mq.keystroke('Enter');
 }
 

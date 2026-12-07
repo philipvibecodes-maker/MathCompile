@@ -2152,6 +2152,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
             // MATHCOMPILE: >0 while a programmatic latex() (load/restore) is in
             // flight \u2014 the undo history rebases instead of recording (undo.ts).
             this.suspendHistory = 0;
+            this.restoringHistory = false;
             this.isMouseSelecting = false;
             this.textareaEventListeners = {};
             this.id = root.id;
@@ -2176,6 +2177,9 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
         };
         ControllerBase.prototype.handle = function (name, dir) {
             var _c;
+            // Undo/redo emits one edit after restoring both the math and caret.
+            if (name === 'edit' && this.restoringHistory)
+                return;
             var handlers = this.options.handlers;
             var handler = (_c = this.options.handlers) === null || _c === void 0 ? void 0 : _c.fns[name];
             if (handler) {
@@ -2557,6 +2561,9 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
             EditableField.prototype.clearSelection = function () {
                 this.__controller.cursor.clearSelection();
                 return this;
+            };
+            EditableField.prototype.isInTextBlock = function () {
+                return this.__controller.cursor.parent.isTextBlock();
             };
             EditableField.prototype.write = function (latex) {
                 this.__controller.writeLatex(latex);
@@ -3033,6 +3040,8 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
      * with here, and if necessary, the API updated.
      ************************************************/
     var saneKeyboardEvents = (function () {
+        var latexClipboardType = 'application/x-latex';
+        var displayLinesPrefix = '\\displaylines{';
         // The following [key values][1] map was compiled from the
         // [DOM3 Events appendix section on key codes][2] and
         // [a widely cited report on cross-browser tests of key codes][3],
@@ -3304,7 +3313,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                     textarea.value = '';
             }
             function onPaste(e) {
-                var _c;
+                var _c, _d;
                 everyTick.trigger();
                 if (e.target !== textarea)
                     return;
@@ -3329,6 +3338,19 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                     if (earlyReturn)
                         return;
                 }
+                // MATHCOMPILE: preserve the editable row grid when the clipboard
+                // carries the original LaTeX. Text destinations keep the plain form.
+                var latex = (_d = clipboardEvent === null || clipboardEvent === void 0 ? void 0 : clipboardEvent.clipboardData) === null || _d === void 0 ? void 0 : _d.getData(latexClipboardType);
+                if ((latex === null || latex === void 0 ? void 0 : latex.startsWith(displayLinesPrefix)) &&
+                    controller.KIND_OF_MQ !== 'TextField' &&
+                    !controller.options.statelessClipboard &&
+                    !controller.cursor.parent.isTextBlock()) {
+                    clipboardEvent === null || clipboardEvent === void 0 ? void 0 : clipboardEvent.preventDefault();
+                    if (textarea instanceof HTMLTextAreaElement)
+                        textarea.value = '';
+                    controller.paste(latex);
+                    return;
+                }
                 everyTick.listen(function pastedText() {
                     if (!(textarea instanceof HTMLTextAreaElement))
                         return;
@@ -3341,18 +3363,14 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
             function onInput(e) {
                 everyTick.trigger(e);
             }
-            // MATHCOMPILE: a selection covering a whole \displaylines grid
-            // copies the wrapper verbatim; it's an editing artifact, not part
-            // of the expression, so the clipboard gets one text line per row
-            // (`a\\\nb`). Only top-level `\\` pairs are row separators \u2014 `\\`
-            // inside braced groups or a \begin{\u2026}\u2026\end{\u2026} environment stays
-            // on its row.
+            // MATHCOMPILE: the plain-text flavor omits the outer \displaylines
+            // wrapper. Only top-level \\ pairs become text line breaks; nested
+            // groups and \begin{\u2026}\u2026\end{\u2026} environments stay on their row.
             function unwrapDisplaylines(text) {
-                var prefix = '\\displaylines{';
-                if (!text.startsWith(prefix))
+                if (!text.startsWith(displayLinesPrefix))
                     return text;
                 var depth = 0;
-                for (var i = prefix.length - 1; i < text.length; i++) {
+                for (var i = displayLinesPrefix.length - 1; i < text.length; i++) {
                     var ch = text[i];
                     if (ch === '{')
                         depth++;
@@ -3362,7 +3380,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                             // only a wrapper covering the whole string unwraps
                             if (i !== text.length - 1)
                                 return text;
-                            var inner = text.slice(prefix.length, i);
+                            var inner = text.slice(displayLinesPrefix.length, i);
                             var out = '';
                             depth = 0;
                             // \begin{env}\u2026\end{env} rows keep their inner \\ separators
@@ -3399,9 +3417,9 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                 if (e === null || e === void 0 ? void 0 : e.clipboardData) {
                     var selection = controller.exportLatexSelection().selection;
                     if (selection.startIndex !== selection.endIndex) {
-                        var text = unwrapDisplaylines(selection.latex.slice(selection.startIndex, selection.endIndex));
-                        e.clipboardData.setData('text/plain', text);
-                        e.clipboardData.setData('application/x-latex', text);
+                        var latex = selection.latex.slice(selection.startIndex, selection.endIndex);
+                        e.clipboardData.setData('text/plain', unwrapDisplaylines(latex));
+                        e.clipboardData.setData(latexClipboardType, latex);
                         e.preventDefault();
                     }
                 }
@@ -5017,15 +5035,21 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
         };
         Controller_undo.prototype.restoreHistoryEntry = function (entry) {
             this.suspendHistory++;
+            this.restoringHistory = true;
             try {
                 this.renderLatexMath(entry.latex);
+                this.lastEdit = entry;
+                restoreCaretPath(this.getControllerSelf(), entry.caret);
+                this.cursor.show();
+                // A full rebuild can reflow the root more than once, while the
+                // trailing-number fast path never reflows it.
+                this.restoringHistory = false;
+                this.handle('edit');
             }
             finally {
+                this.restoringHistory = false;
                 this.suspendHistory--;
             }
-            this.lastEdit = entry;
-            restoreCaretPath(this.getControllerSelf(), entry.caret);
-            this.cursor.show();
         };
         return Controller_undo;
     }(Controller_latex));
@@ -5570,7 +5594,12 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                 }
             }
             // FIXME: this always inserts math or a TextBlock, even in a RootTextBlock
-            this.writeLatex(text).cursor.show();
+            var cursor = this.writeLatex(text).cursor.show();
+            // MATHCOMPILE: a pasted displaylines grid that fills the field ends
+            // inside its last row, just like the field's right edge.
+            var rowEnd = cursor.rootEdgeEnd(R);
+            if (rowEnd)
+                cursor.insAtRightEnd(rowEnd);
             this.scrollHoriz();
             if (this.options && this.options.onPaste) {
                 this.options.onPaste();
@@ -6665,7 +6694,9 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
         };
         TextBlock.prototype.blur = function (cursor) {
             MathBlock.prototype.blur.call(this, cursor);
-            if (!cursor)
+            // Textarea blur can hide the caret while it still points into this
+            // block. Keep its pieces until the caret actually moves out.
+            if (!cursor || cursor.parent === this)
                 return;
             if (this.textContents() === '') {
                 this.remove();
@@ -14291,7 +14322,8 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
         };
         PythonBlock.prototype.blur = function (cursor) {
             MathBlock.prototype.blur.call(this, cursor);
-            if (!cursor)
+            // Like TextBlock, keep the caret's text pieces through textarea blur.
+            if (!cursor || cursor.parent === this)
                 return;
             // An empty block stays \u2014 \python{} is a real cell (the delimiters are
             // visible chrome, so nothing reads as missing), unlike \text which

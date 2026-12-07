@@ -123,17 +123,69 @@ test('review workflow loads mixed worksheets, captures observations, saves and r
   assert.equal(await botResolved.isChecked(),false);
   assert.equal(await humanResolved.isChecked(),false);
   await page.locator('#target').selectOption('latex');
+  await page.getByRole('button', {name:'+ Markdown cell'}).click();
+  const instructions = '## Reproduction steps\n\n1. Edit the first cell.';
+  await page.getByRole('textbox', {name:'Cell source'}).last().fill(instructions);
   await page.locator('#load').click();
   await page.locator('#run-state').filter({hasText:'Setup loaded for CG-18'}).waitFor();
   assert.deepEqual(await page.evaluate(()=>document.querySelector('#app').contentWindow.__mc.store.cells.map(c=>({kind:c.kind,latex:c.latex}))),[
     {kind:'python',latex:'def helper(x): return x+1'},
     {kind:'python',latex:'def outer(x): return 2*helper(x)'},
     {kind:'math',latex:'\\mathrm{outer}(3)'},
+    {kind:'markdown',latex:instructions},
   ]);
+  await page.frameLocator('#app').locator('.md-editor').getByText('Edit the first cell.').waitFor();
+  await page.locator('#save-state').filter({hasText:'Saved to annotations.json'}).waitFor();
+  await page.reload();
+  await page.locator('#title').filter({hasText:'CG-18'}).waitFor();
+  assert.equal(await page.getByRole('combobox', {name:'Cell kind'}).last().inputValue(),'markdown');
+  assert.equal(await page.getByRole('textbox', {name:'Cell source'}).last().inputValue(),instructions);
   // Invalid import must leave the saved decisions untouched.
   await page.locator('#import').setInputFiles({name:'invalid.json',mimeType:'application/json',buffer:Buffer.from('{"version":1,"findings":{"FAKE":{}}}')});
   await page.locator('#save-state').filter({hasText:'Import failed'}).waitFor();
   saved = JSON.parse(await readFile(file,'utf8'));
   assert.equal(saved.findings['CG-06'].desired,'1-(2+2) must evaluate to -3.');
+
+  // A rejected draft can be repaired even when its bad cell is in another finding.
+  const draft = structuredClone(saved);
+  draft.findings['CG-18'].setup.cells[3].kind = 'unknown';
+  draft.findings['CG-18'].setup.cells[1].latex = null;
+  draft.findings['CG-06'].notes = 'Keep this unsaved edit.';
+  const rejected = await fetch(`${base}/__bug-review/annotations`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Origin: base },
+    body: JSON.stringify(draft),
+  });
+  assert.equal(rejected.status,422);
+  assert.deepEqual((await rejected.json()).cell, {
+    id: 'CG-18', index: 1, problems: { latex: 'Enter the cell source as text. A blank cell is allowed.' },
+  });
+  await page.evaluate(data => {
+    localStorage.setItem('mathcompile-bug-review-draft-v1', JSON.stringify(data));
+    history.replaceState(null, '', '#CG-06');
+  }, draft);
+  page.once('dialog', dialog => dialog.accept());
+  await page.reload();
+  const jump = page.getByRole('button', { name: 'Go to CG-18, input cell 2' });
+  await jump.waitFor();
+  assert.match(await page.locator('#save-state').innerText(), /Reviews are unsaved\. CG-18, input cell 2\. Enter the cell source as text/);
+  await jump.click();
+  const invalidSource = page.getByRole('textbox', { name: 'Cell source' }).nth(1);
+  const invalidKind = page.getByRole('combobox', { name: 'Cell kind' }).last();
+  assert.equal(await invalidSource.getAttribute('aria-invalid'), 'true');
+  assert.equal(await invalidKind.getAttribute('aria-invalid'), 'true');
+  assert.equal(await invalidSource.evaluate(el => el === document.activeElement), true);
+  await page.locator('#load').click();
+  assert.match(await page.locator('#run-state').innerText(), /Fix the highlighted input cells/);
+  assert.equal(await page.locator('.cell-error:visible').count(), 2);
+  await invalidSource.fill('def outer(x): return 2*helper(x)');
+  assert.equal(await invalidSource.getAttribute('aria-invalid'), null);
+  await page.getByRole('button', { name: 'Go to CG-18, input cell 4' }).waitFor();
+  await invalidKind.selectOption('markdown');
+  await page.locator('#save-state').filter({hasText:'Saved to annotations.json'}).waitFor();
+  saved = JSON.parse(await readFile(file,'utf8'));
+  assert.equal(saved.findings['CG-06'].notes, 'Keep this unsaved edit.');
+  assert.equal(saved.findings['CG-18'].setup.cells[3].latex, instructions);
+  assert.equal(await page.locator('.cell-error:visible').count(), 0);
   await page.screenshot({path:join(folder,'review.png')});
 });

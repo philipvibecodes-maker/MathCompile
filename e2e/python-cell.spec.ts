@@ -76,6 +76,54 @@ test('Alt+M flips a cell between math and python kinds', async () => {
   await expect(page.locator('math-field')).toHaveCount(1);
 });
 
+test('conversion preserves Python source through a worksheet switch and reload', async () => {
+  const source = 'def f(x):\n    return {"key": x, "path": r"a\\b"}';
+  await addPythonCell(page);
+  await pyInput(page).fill(source);
+  await page.keyboard.press('Alt+m');
+  await expect(page.locator('math-field')).toHaveCount(2);
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('y+1');
+
+  const worksheets = page.getByTitle('Worksheets', { exact: true });
+  await worksheets.click();
+  await page.locator('.ws-action', { hasText: 'New worksheet' }).click();
+  await worksheets.click();
+  await page.getByRole('menuitem', { name: 'Worksheet 1' }).click();
+  await page.reload();
+  const converted = cell(page, 1);
+  await converted.focus();
+  await page.keyboard.press('Alt+m');
+  await expect(pyInput(page)).toHaveValue(source);
+  await expect.poll(() => page.evaluate(() => {
+    const workbook = JSON.parse(localStorage.getItem('mathcompile-worksheets') ?? '{}');
+    return workbook.sheets?.find((sheet: { id: string }) => sheet.id === workbook.active)?.cells[1]?.latex;
+  })).toBe(source);
+  await page.keyboard.press('Alt+m');
+  await expect.poll(() => converted.evaluate(el => (el as HTMLElement & { value: string }).value)).toBe('y+1');
+});
+
+test('closing the palette restores the Python selection', async () => {
+  await addPythonCell(page);
+  await pyInput(page).fill('x = 1\ny = 2');
+  await pyInput(page).evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(2, 5));
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(page.locator('.palette')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(pyInput(page)).toBeFocused();
+  await page.keyboard.type('Q');
+  await expect(pyInput(page)).toHaveValue('x Q\ny = 2');
+});
+
+test('Alt+Shift+Enter does not trigger either cell insertion shortcut', async () => {
+  await addPythonCell(page);
+  await pyInput(page).fill('x');
+  await page.keyboard.press('Alt+Shift+Enter');
+  await expect(page.locator('math-field')).toHaveCount(1);
+  await expect(pyInput(page)).toHaveCount(1);
+  await expect(pyInput(page)).toBeFocused();
+});
+
 test('Shift+Enter in a python cell adds a math cell below', async () => {
   await addPythonCell(page);
   await typePython(page, 'x = 1');

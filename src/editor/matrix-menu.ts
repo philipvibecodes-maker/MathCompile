@@ -1,7 +1,4 @@
-import {
-  pointerRecentlyDown,
-  type MathFieldElement,
-} from './math-field';
+import type { MathFieldElement } from './math-field';
 import { mountStaticMath } from './static-math';
 import { loadMatrixDims, recordMatrixDims } from '../state/persistence';
 
@@ -27,9 +24,9 @@ interface MatrixInsertDetail {
   cancel?: () => void;
 }
 
-const clampDim = (value: string) => {
+const clampDim = (value: string, step = 0) => {
   const n = parseInt(value, 10);
-  return Math.min(MAX_DIM, Math.max(1, Number.isNaN(n) ? DEFAULT_DIM : n));
+  return Math.min(MAX_DIM, Math.max(1, (Number.isNaN(n) ? DEFAULT_DIM : n) + step));
 };
 
 export function attachMatrixMenu(field: MathFieldElement) {
@@ -80,16 +77,17 @@ export function attachMatrixMenu(field: MathFieldElement) {
 
   const close = (refocus = false) => {
     const detail = pending;
-    wrap.hidden = true;
     pending = null;
+    wrap.hidden = true;
     detail?.cancel?.();
     if (refocus) field.mq?.focus();
+    return detail !== null;
   };
 
   const commit = () => {
     const detail = pending;
-    wrap.hidden = true;
     pending = null;
+    wrap.hidden = true;
     if (!detail) return;
     const r = clampDim(rows.value);
     const c = clampDim(cols.value);
@@ -140,7 +138,7 @@ export function attachMatrixMenu(field: MathFieldElement) {
       other.select();
     } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       input.value = String(
-        clampDim(input.value) + (e.key === 'ArrowUp' ? 1 : -1),
+        clampDim(input.value, e.key === 'ArrowUp' ? 1 : -1),
       );
       input.select();
       refresh();
@@ -150,19 +148,21 @@ export function attachMatrixMenu(field: MathFieldElement) {
 
   const onInput = (e: Event) => {
     const input = e.target as HTMLInputElement;
-    input.value = input.value.replace(/\D/g, '');
+    // Keep an empty input editable while the user replaces its value.
+    if (input.value !== '') input.value = String(clampDim(input.value));
     refresh();
   };
 
   const onFocusOut = (e: FocusEvent) => {
+    if (e.target instanceof HTMLInputElement)
+      e.target.value = String(clampDim(e.target.value));
     if (wrap.contains(e.relatedTarget as Node)) return;
-    // Same blur rule as the symbol picker: a pointer-away click closes
-    // without stealing focus back; a bare programmatic blur (Vimium's
-    // Escape) returns focus to the field.
-    close(e.relatedTarget === null && !pointerRecentlyDown());
+    // attachField handles focus restoration after a pointerless blur.
+    close();
   };
 
-  const onWindowChange = () => {
+  const onWindowChange = (e: Event) => {
+    if (e.target instanceof Node && wrap.contains(e.target)) return;
     if (!wrap.hidden) close(false);
   };
 
@@ -175,11 +175,14 @@ export function attachMatrixMenu(field: MathFieldElement) {
   window.addEventListener('scroll', onWindowChange, true);
   window.addEventListener('resize', onWindowChange);
 
-  return () => {
-    field.removeEventListener('mq:matrix-request', onRequest);
-    wrap.removeEventListener('focusout', onFocusOut);
-    window.removeEventListener('scroll', onWindowChange, true);
-    window.removeEventListener('resize', onWindowChange);
-    wrap.remove();
+  return {
+    cancel: () => close(),
+    dispose: () => {
+      field.removeEventListener('mq:matrix-request', onRequest);
+      wrap.removeEventListener('focusout', onFocusOut);
+      window.removeEventListener('scroll', onWindowChange, true);
+      window.removeEventListener('resize', onWindowChange);
+      wrap.remove();
+    },
   };
 }

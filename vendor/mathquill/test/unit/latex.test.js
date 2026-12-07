@@ -1620,8 +1620,9 @@ suite('latex', function () {
       '\\displaylines{\\left(x\\right.\\\\ \\left.y\\right)}',
       '\\displaylines{\\left(x\\right.\\\\ \\left.y\\right)}'
     );
-    // definition + text-mode commands keep their arguments verbatim
-    assertParsesLatex('\\let\\x\\y', '\\let\\x\\y');
+    // The worksheet assumption alias serializes as a text marker.
+    assertParsesLatex('\\let\\x\\y', '\\text{let}\\x \\y ');
+    // Other definition and text-mode commands keep their arguments verbatim.
     assertParsesLatex('\\gdef\\x{y}', '\\gdef\\x{y}');
     assertParsesLatex('\\section{a}', '\\section{a}');
     assertParsesLatex('\\documentclass[12pt]{article}', '\\documentclass[12pt]{article}');

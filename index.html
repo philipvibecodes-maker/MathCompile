@@ -11,15 +11,14 @@
     <script>
       // Set data-theme before first paint so a saved dark preference
       // doesn't flash light. App.svelte keeps this in sync afterward.
+      let theme = matchMedia('(prefers-color-scheme: dark)').matches
+        ? 'dark'
+        : 'light';
       try {
-        document.documentElement.dataset.theme =
-          localStorage.getItem('mathcompile-theme') ||
-          (matchMedia('(prefers-color-scheme: dark)').matches
-            ? 'dark'
-            : 'light');
-      } catch {
-        document.documentElement.dataset.theme = 'light';
-      }
+        const saved = localStorage.getItem('mathcompile-theme');
+        if (saved === 'dark' || saved === 'light') theme = saved;
+      } catch {}
+      document.documentElement.dataset.theme = theme;
     </script>
   </head>
   <body>

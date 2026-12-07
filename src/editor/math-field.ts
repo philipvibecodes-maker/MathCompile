@@ -84,6 +84,10 @@ export class MathFieldElement extends HTMLElement {
     return this._mq;
   }
 
+  get isRawTextCaret(): boolean {
+    return this._mq?.isInTextBlock() ?? false;
+  }
+
   get value(): string {
     return this._mq?.latex() ?? '';
   }
@@ -159,10 +163,8 @@ export class MathFieldElement extends HTMLElement {
       },
     });
 
-    // Capture phase on the element: Shift+Enter becomes a `new-cell`
-    // request before MQ's hidden textarea ever sees the keypress (a
-    // canceled keydown suppresses the keypress that would call the
-    // `enter` handler).
+    // Handle Shift+Enter before it reaches MQ's hidden textarea.
+    // MQ can reselect that textarea after the new cell takes focus.
     this.addEventListener(
       'keydown',
       (e) => {
@@ -175,6 +177,7 @@ export class MathFieldElement extends HTMLElement {
           !e.altKey
         ) {
           e.preventDefault();
+          e.stopPropagation();
           this.dispatchEvent(new CustomEvent('new-cell', { bubbles: true }));
         }
       },

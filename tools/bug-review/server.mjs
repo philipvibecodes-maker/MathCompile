@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolve, dirname } from 'node:path';
 import { FIXED_FINDINGS, readCatalog, SOURCE, validateAnnotations } from './catalog.mjs';
+import { AnnotationValidationError } from './schema.js';
 
 const root = new URL('../../', import.meta.url);
 const findings = await readCatalog(root);
@@ -53,7 +54,14 @@ const server = await createServer({
         saveQueue = save.catch(() => {});
         await save;
         return send(res, 200, { saved: true });
-      } catch (error) { send(res, 400, { error: error.message }); }
+      } catch (error) {
+        if (error instanceof AnnotationValidationError) return send(res, 422, { error: error.message, cell: error.cell });
+        if (req.method === 'PUT' && error.code) {
+          console.error('Could not write review annotations', error);
+          return send(res, 500, { error: `The review server could not write the annotations file (${error.code}). Check the file and directory permissions.` });
+        }
+        send(res, 400, { error: error.message });
+      }
     });
   } }],
 });
