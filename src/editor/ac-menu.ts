@@ -9,6 +9,7 @@ import {
   type CompletionContext,
 } from './caret-context';
 import { mountStaticMath } from './static-math';
+import { revealInPopup } from './popup-scroll';
 import { isMqKeyTarget, type MathFieldElement } from './math-field';
 import {
   loadCompletionUsage,
@@ -91,6 +92,7 @@ export function attachAutocompleteMenu(field: MathFieldElement) {
       Math.min(ctx.anchor.left - fr.left, fr.width - menu.offsetWidth - 4),
     )}px`;
     menu.hidden = false;
+    revealInPopup(menu, menu.children[sel]);
   };
 
   const accept = (item: CompletionItem) => {
@@ -121,6 +123,7 @@ export function attachAutocompleteMenu(field: MathFieldElement) {
       items.forEach((_, i) =>
         menu.children[i]?.classList.toggle('sel', i === sel),
       );
+      revealInPopup(menu, menu.children[sel]);
     } else if (e.key === 'Enter' || e.key === 'Tab') {
       e.preventDefault();
       e.stopPropagation();
@@ -141,7 +144,8 @@ export function attachAutocompleteMenu(field: MathFieldElement) {
   };
   const onKeyup = () => refresh();
   const onFocusOut = () => hide();
-  const onWindowChange = () => {
+  const onWindowChange = (e: Event) => {
+    if (e.target === menu) return;
     if (!menu.hidden) refresh();
   };
 

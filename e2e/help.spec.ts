@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { clearFirstCell, sharedPage, resetApp } from './helpers';
+import { HELP_TOPICS } from '../src/help/topics';
 
 // The "How do I…" section lists the pinned topics — the catalog's
 // default set until the user customizes it; the wider catalog is
@@ -77,6 +78,38 @@ test('Enter inserts the topic input into the active cell', async () => {
   await page.keyboard.type('2');
   expect(await latex()).toBe('\\sqrt{2}');
 });
+
+test('Matrix help inserts an editable 2×2 template', async () => {
+  await openSearch(page);
+  await search(page).fill('matrix');
+  await panel(page).locator('.help-item').filter({
+    has: page.locator('.help-goal').filter({ hasText: /^Matrix$/ }),
+  }).click();
+  await expect(panel(page)).toBeHidden();
+  const cells = page.locator('math-field .mq-editable-field .mq-matrix td');
+  await expect(cells).toHaveText(['a', 'b', 'c', 'd']);
+  await cells.first().click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('z');
+  await expect(cells.first()).toHaveText('az');
+});
+
+for (const topic of HELP_TOPICS.filter(t => t.insert?.startsWith('\\mathrm{'))) {
+  test(topic.goal + ' help inserts an editable upright operator', async () => {
+    await openSearch(page);
+    await search(page).fill(topic.goal);
+    await panel(page).locator('.help-item').filter({
+      has: page.locator('.help-goal', { hasText: topic.goal }),
+    }).click();
+    await expect(panel(page)).toBeHidden();
+    const operator = page.locator('math-field .mq-editable-field .mq-roman.mq-font');
+    const name = topic.insert!.slice('\\mathrm{'.length, -1);
+    await expect(operator).toHaveText(name);
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Backspace');
+    await expect(operator).toHaveText(name.slice(0, -1));
+  });
+}
 
 test('Shift+Enter pins the selected result; the dialog stays open', async () => {
   await openSearch(page);

@@ -33,9 +33,8 @@ export interface FieldHandle {
   focus: (edge?: 'start' | 'end') => void;
   getValue: () => string;
   setValue: (latex: string) => void;
-  // Inserts latex at the caret via mq.cmd — caret lands where typing
-  // the command would leave it (inside \frac's numerator, \sum's
-  // bound). Optional: python cells don't implement it.
+  // Inserts LaTeX at the caret. Bare commands use the usual typing
+  // behavior, including caret placement inside a newly opened slot.
   insertLatex?: (latex: string) => boolean;
   // Smart mode = MQ autoCommands + autoSubscriptNumerals.
   setSmartMode: (v: boolean) => void;
@@ -141,11 +140,11 @@ export function attachField(
       // keep displaying latex the field doesn't contain.
       if (el.value !== latex) cb.onChange(el.value);
     },
-    // cmd() fires MQ's edit handler → the element's 'input' event →
-    // onChange, so no manual sync is needed here.
     insertLatex: (latex) => {
-      if (!el.mq) return false;
-      el.mq.cmd(latex);
+      const mq = el.mq;
+      if (!mq) return false;
+      if (/^\\[a-z]+$/i.test(latex)) mq.cmd(latex);
+      else mq.write(latex);
       return true;
     },
     setSmartMode: (v) =>

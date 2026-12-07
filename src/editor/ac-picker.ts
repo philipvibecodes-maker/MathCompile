@@ -4,6 +4,7 @@ import {
   type CompletionItem,
 } from './completions';
 import { mountStaticMath } from './static-math';
+import { revealInPopup } from './popup-scroll';
 import {
   loadCompletionUsage,
   recordCompletionUse,
@@ -67,17 +68,6 @@ export function attachSymbolPicker(field: MathFieldElement) {
     return el;
   };
 
-  const revealSelection = () => {
-    const selected = grid.children[sel];
-    if (!selected) return;
-    const gridRect = grid.getBoundingClientRect();
-    const cardRect = selected.getBoundingClientRect();
-    if (cardRect.top < gridRect.top) grid.scrollTop += cardRect.top - gridRect.top;
-    else if (cardRect.bottom > gridRect.bottom) {
-      grid.scrollTop += cardRect.bottom - gridRect.bottom;
-    }
-  };
-
   const render = () => {
     // Same scored match as the inline menu — fuzzy + hints + usage —
     // with no cap so the grid still shows every hit in rank order.
@@ -87,7 +77,7 @@ export function attachSymbolPicker(field: MathFieldElement) {
       : matchCompletions('', COMPLETIONS.length, usage);
     sel = Math.min(sel, Math.max(0, items.length - 1));
     grid.replaceChildren(...items.map(card));
-    revealSelection();
+    revealInPopup(grid, grid.children[sel]);
   };
 
   const open = () => {
@@ -117,13 +107,14 @@ export function attachSymbolPicker(field: MathFieldElement) {
   };
 
   const accept = (item: CompletionItem) => {
+    // Return focus to the field before insertion. A matrix command can
+    // then hand it off to the dimensions menu.
+    close();
     const mq = field.mq;
     if (mq) {
-      mq.focus();
       mq.cmd('\\' + item.name);
       recordCompletionUse(item.name);
     }
-    close();
   };
 
   const move = (delta: number) => {
@@ -132,7 +123,7 @@ export function attachSymbolPicker(field: MathFieldElement) {
     items.forEach((_, i) =>
       grid.children[i]?.classList.toggle('sel', i === sel),
     );
-    revealSelection();
+    revealInPopup(grid, grid.children[sel]);
   };
 
   const onFieldKeydown = (e: KeyboardEvent) => {

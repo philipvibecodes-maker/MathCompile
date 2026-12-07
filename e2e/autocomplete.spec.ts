@@ -36,6 +36,28 @@ test('typing a \\ prefix shows matching commands', { tag: '@smoke' }, async () =
   expect(await menuNames(page)).toContain('sqrt');
 });
 
+for (const theme of ['light', 'dark']) {
+  test('autocomplete keeps the wrapped selection visible in ' + theme + ' mode', async () => {
+    if (theme === 'dark') await page.locator('.theme-toggle').click();
+    await cell(page, 0).focus();
+    await page.keyboard.type('\\');
+    const list = menu(page);
+    const isVisibleInList = () => list.evaluate(el => {
+      const row = el.querySelector('.sel')?.getBoundingClientRect();
+      const top = el.getBoundingClientRect().top + el.clientTop;
+      return !!row && row.top >= top - 1 && row.bottom <= top + el.clientHeight + 1;
+    });
+    await expect(list).toBeVisible();
+    await page.keyboard.press('ArrowUp');
+    await expect(list.locator('.mc-ac-item').last()).toHaveClass(/\bsel\b/);
+    await expect.poll(isVisibleInList).toBe(true);
+    await expect.poll(() => list.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    await page.keyboard.press('ArrowDown');
+    await expect(list.locator('.mc-ac-item').first()).toHaveClass(/\bsel\b/);
+    await expect.poll(isVisibleInList).toBe(true);
+  });
+}
+
 test('\\mathrm completes from the menu and appears in the picker', async () => {
   await cell(page, 0).focus();
   await page.keyboard.type('\\mathr');
@@ -131,6 +153,49 @@ test('Ctrl+Space opens the picker; typing filters and Enter inserts', async () =
   await page.keyboard.press('Enter');
   await expect(picker(page)).not.toBeVisible();
   await expect.poll(() => cellValue(cell(page, 0))).toContain('\\omega');
+});
+
+const matrixCommands = ['pmatrix', 'matrix', 'bmatrix', 'Bmatrix', 'vmatrix', 'Vmatrix', 'smallmatrix'];
+for (const [index, name] of matrixCommands.entries()) {
+  test('selecting ' + name + ' in the picker opens its dimensions menu', async () => {
+    await cell(page, 0).focus();
+    await page.keyboard.press('Control+Space');
+    await picker(page).locator('input').fill(name);
+    const card = picker(page).locator('.mc-pick-card').filter({
+      has: page.locator('.mc-pick-name').filter({ hasText: new RegExp('^' + name + '$') }),
+    });
+    if (index % 2 === 0) {
+      await expect(card).toHaveClass(/\bsel\b/);
+      await page.keyboard.press('Enter');
+    } else {
+      await card.click();
+    }
+    const dimensions = cell(page, 0).locator('.mc-mat');
+    const rows = dimensions.getByRole('textbox', { name: 'rows' });
+    await expect(picker(page)).toBeHidden();
+    await expect(rows).toBeFocused();
+    await rows.fill('3');
+    await page.keyboard.press('Enter');
+    await expect(dimensions).toBeHidden();
+    const grid = cell(page, 0).locator('.mq-editable-field .mq-matrix');
+    await expect(grid.locator('tr')).toHaveCount(3);
+    await expect(grid.locator('td')).toHaveCount(6);
+    const environment = name === 'matrix' ? 'pmatrix' : name;
+    await expect.poll(() => cellValue(cell(page, 0))).toContain('\\begin{' + environment + '}');
+  });
+}
+
+test('the dimensions menu opened by the picker can be cancelled', async () => {
+  await cell(page, 0).focus();
+  await page.keyboard.press('Control+Space');
+  await picker(page).locator('input').fill('pmatrix');
+  await page.keyboard.press('Enter');
+  const dimensions = cell(page, 0).locator('.mc-mat');
+  await expect(dimensions.getByRole('textbox', { name: 'rows' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dimensions).toBeHidden();
+  await expect(cell(page, 0).locator('.mq-editable-field textarea')).toBeFocused();
+  expect(await cellValue(cell(page, 0))).toBe('');
 });
 
 test('Escape on the picker closes it and refocuses the field', async () => {

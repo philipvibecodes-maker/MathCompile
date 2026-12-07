@@ -1595,7 +1595,9 @@
       "observed": "",
       "desired": "",
       "notes": "",
-      "updatedAt": "2026-12-07T01:47:53.610Z"
+      "updatedAt": "2026-12-07T02:06:33.819Z",
+      "botMarkedResolved": true,
+      "humanVerifiedResolved": true
     },
     "UI-10": {
       "priority": "medium",
@@ -1604,7 +1606,9 @@
       "observed": "",
       "desired": "",
       "notes": "",
-      "updatedAt": "2026-12-07T01:48:35.467Z"
+      "updatedAt": "2026-12-07T02:07:01.693Z",
+      "botMarkedResolved": true,
+      "humanVerifiedResolved": true
     },
     "UI-12": {
       "priority": "medium",
@@ -1640,7 +1644,9 @@
       "observed": "",
       "desired": "",
       "notes": "",
-      "updatedAt": "2026-12-07T01:53:43.173Z"
+      "updatedAt": "2026-12-07T02:07:05.013Z",
+      "botMarkedResolved": true,
+      "humanVerifiedResolved": true
     },
     "UI-18": {
       "priority": "medium",
@@ -1659,6 +1665,33 @@
       "desired": "",
       "notes": "",
       "updatedAt": "2026-12-07T01:55:44.869Z"
+    },
+    "UI-23": {
+      "priority": "low",
+      "status": "not-reproduced",
+      "behavior": "unspecified",
+      "observed": "",
+      "desired": "",
+      "notes": "",
+      "updatedAt": "2026-12-07T02:00:36.094Z"
+    },
+    "UI-24": {
+      "priority": "low",
+      "status": "reproduced",
+      "behavior": "unspecified",
+      "observed": "",
+      "desired": "",
+      "notes": "",
+      "updatedAt": "2026-12-07T02:01:45.067Z"
+    },
+    "UI-27": {
+      "priority": "high",
+      "status": "reproduced",
+      "behavior": "unspecified",
+      "observed": "",
+      "desired": "",
+      "notes": "",
+      "updatedAt": "2026-12-07T02:03:19.443Z"
     }
   },
   "source": {
