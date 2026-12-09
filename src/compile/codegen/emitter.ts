@@ -46,6 +46,15 @@ const SYMBOL_PROPERTIES = new Set([
   'odd', 'polar', 'positive', 'prime', 'rational', 'real', 'transcendental', 'zero',
 ]);
 
+const NEGATED_COMPARISONS = {
+  NotLess: 'Lt',
+  NotGreater: 'Gt',
+  NotLessEqual: 'Le',
+  NotGreaterEqual: 'Ge',
+} as const;
+const isNegatedComparison = (node: MathJson): boolean =>
+  Object.hasOwn(NEGATED_COMPARISONS, headOf(node) ?? '');
+
 export class Emitter {
   // The prelude must preserve the assumptions seen by earlier rows.
   readonly initialAssumptions = new Map<string, ReadonlySet<string>>();
@@ -763,6 +772,7 @@ export class Emitter {
     rel: 'Lt' | 'Le' | 'Gt' | 'Ge' | 'Ne' | 'Eq',
     args: MathJson[],
   ): [string, number] {
+    if (args.some(isNegatedComparison)) return this.negatedChainError();
     const isCmp = (n: MathJson | undefined): n is MathJson[] =>
       isArr(n) && CMP_NESTABLE_HEADS.has(headOf(n) ?? '');
     const [a, b] = args;
@@ -787,6 +797,14 @@ export class Emitter {
       return [`${this.sp}And(${head}, ${this.emit(b)})`, PREC_ATOM];
     }
     return [`${this.sp}${rel}(${this.emit(a)}, ${this.emit(b)})`, PREC_ATOM];
+  }
+
+  private negatedChainError(): [string, number] {
+    this.scope.flag(
+      'error',
+      'chained comparisons with negated inequalities are unsupported. Join separate comparisons with \\land',
+    );
+    return ['', PREC_ATOM];
   }
 
   /** Emit a `call`-tier Function stub for a head we know but can't map —
@@ -1471,23 +1489,14 @@ export class Emitter {
       // Negated relations — SymPy has no \nless-family builtins, so emit
       // the faithful Not(<rel>) rather than collapsing to the inverse.
       case 'NotLess':
-        return [
-          `${this.sp}Not(${this.sp}Lt(${this.emit(args[0])}, ${this.emit(args[1])}))`,
-          PREC_ATOM,
-        ];
       case 'NotGreater':
-        return [
-          `${this.sp}Not(${this.sp}Gt(${this.emit(args[0])}, ${this.emit(args[1])}))`,
-          PREC_ATOM,
-        ];
       case 'NotLessEqual':
-        return [
-          `${this.sp}Not(${this.sp}Le(${this.emit(args[0])}, ${this.emit(args[1])}))`,
-          PREC_ATOM,
-        ];
       case 'NotGreaterEqual':
+        if (args.length > 2 || args.some((node) =>
+          CMP_NESTABLE_HEADS.has(headOf(node) ?? '') || isNegatedComparison(node)))
+          return this.negatedChainError();
         return [
-          `${this.sp}Not(${this.sp}Ge(${this.emit(args[0])}, ${this.emit(args[1])}))`,
+          `${this.sp}Not(${this.sp}${NEGATED_COMPARISONS[h]}(${this.emit(args[0])}, ${this.emit(args[1])}))`,
           PREC_ATOM,
         ];
       case 'NotDivides':

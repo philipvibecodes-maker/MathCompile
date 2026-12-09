@@ -2,7 +2,7 @@ import type { MathJson } from '../ir';
 import { isDiffMark } from '../ir';
 import type { Emission, ExpressionEmitter } from './expression-types';
 import { isArr, isStr, isHead, isNum, numText, unwrapLambda } from './nodes';
-import { freeNames, firstFreeCapital } from './analysis';
+import { freeNames } from './analysis';
 import { PREC_ADD, PREC_ATOM } from './precedence';
 
 interface BoundOperatorEmitter extends ExpressionEmitter {
@@ -29,7 +29,8 @@ export function emitBoundOperator(
         // F + C·y + D). The emitted program nests integrate() calls so
         // each level's constant is visible.
         const constTerm = (bodyText: string) => {
-          const c = firstFreeCapital(emitter.scope.emit.constNames);
+          const c = emitter.scope.takeIntegrationConstant();
+          if (c === undefined) return '';
           const shape = emitter.matrixShape(body, bodyText);
           return shape
             ? `${emitter.sp}MatrixSymbol(${JSON.stringify(c)}, ${shape})`

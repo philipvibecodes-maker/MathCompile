@@ -2,7 +2,7 @@ import type { Issue, MathJson } from '../ir';
 import type { PyFnEntry } from '../pydefs';
 import { numberedIdent, pyIdent } from './identifiers';
 import { CONSTANTS } from '../notation';
-import { allNames } from './analysis';
+import { allNames, firstFreeCapital } from './analysis';
 import { collectDeclared } from './declarations';
 
 // Emission scope — the name tables codegen carries plus the issue sink.
@@ -45,12 +45,15 @@ export class Scope {
   private localIdentifiers = new Map<string, string>();
   private readonly definitions: Set<string>;
   private readonly statementReferences = new Set<string>();
+  private readonly statementConstants: string[] = [];
+  private integrationConstantsExhausted = false;
   readonly bindings = new Map<string, BindingKind>();
   /** Calculator code may encounter bindings created by worksheet Python. */
   readonly hasPythonCells: boolean;
 
   beginStatement(): void {
     this.statementReferences.clear();
+    this.integrationConstantsExhausted = false;
   }
 
   noteReference(name: string): void {
@@ -61,6 +64,9 @@ export class Scope {
   finishStatement(success: boolean): void {
     if (success)
       for (const name of this.statementReferences) this.definitions.add(name);
+    if (!success)
+      for (const name of this.statementConstants) this.emit.constNames.delete(name);
+    this.statementConstants.length = 0;
     this.statementReferences.clear();
   }
 
@@ -216,8 +222,8 @@ export class Scope {
   /** The worksheet's python-function registry (python cells +
    *  `\python{}` blocks — see pydefs.ts). `fns` maps a CE call name to
    *  the def's ident; `usedSrcs` records which source snippets this
-   *  scope's emission touched so a standalone cell script can inline
-   *  the defs it calls; `warned` dedups the call-above-def note. */
+   *  scope's emission touched so a standalone script can supply their
+   *  Python context; `warned` dedups the call-above-def note. */
   readonly py: {
     fns: Map<string, PyFnEntry>;
     usedSrcs: Set<number>;
@@ -455,14 +461,11 @@ export class Scope {
     this.noteDepVar(name, args);
   }
 
-  /** Record a use of a python-cell function: mark its source snippet
-   *  for injection into this cell's standalone script (python target;
-   *  skipped for a same-cell `\python{}` block, which emits its own
-   *  source), and flag when the def sits below the call — sequential
-   *  targets (the calculator's shared namespace, the merged program)
-   *  won't have it bound yet. The note dedups per (cell, name). */
+  /** Record the source of a Python function used by the cell export.
+   *  A forward reference gets a note because the calculator and merged
+   *  script execute sequentially. The note dedups per (cell, name). */
   notePyUse(name: string, ent: PyFnEntry): void {
-    if (ent.cell !== this.cellIdx) this.py.usedSrcs.add(ent.src);
+    this.py.usedSrcs.add(ent.src);
     this.emit.pyBacked.add(name);
     if (ent.cell <= this.cellIdx) return;
     const key = `${this.cellIdx}:${name}`;
@@ -529,6 +532,16 @@ export class Scope {
   reserveConstNames(ir: MathJson): void {
     allNames(ir, this.emit.constNames);
     for (const name of this.decls.declared) this.emit.constNames.add(name);
+  }
+
+  takeIntegrationConstant(): string | undefined {
+    const name = firstFreeCapital(this.emit.constNames);
+    if (name !== undefined) this.statementConstants.push(name);
+    else if (!this.integrationConstantsExhausted) {
+      this.integrationConstantsExhausted = true;
+      this.flag('error', 'no unused letters C through Z remain for constants of integration');
+    }
+    return name;
   }
 
   /** Capture the surrounding scope for bounds emitted inside an operator. */

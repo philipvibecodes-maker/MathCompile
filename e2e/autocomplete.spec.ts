@@ -224,6 +224,38 @@ test('keyboard and wheel scrolling keep the symbol picker open', async () => {
   await expect.poll(() => cellValue(cell(page, 0))).toBe('\\omega');
 });
 
+test('symbol picker fits the viewport and moves down a row on narrow screens', async () => {
+  const original = page.viewportSize()!;
+  try {
+    for (const width of [original.width, 280]) {
+      await page.setViewportSize({ width, height: original.height });
+      await cell(page, 0).focus();
+      await page.keyboard.press('Control+Space');
+      const popup = picker(page);
+      const grid = popup.locator('.mc-pick-grid');
+      await expect(grid).toBeVisible();
+      expect(await grid.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+      const bounds = (await popup.boundingBox())!;
+      expect(bounds.x).toBeGreaterThanOrEqual(0);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+
+      const firstCard = grid.locator('.mc-pick-card').first();
+      const nextRow = await firstCard.evaluate((el) => {
+        const top = el.getBoundingClientRect().top;
+        return Array.from(el.parentElement!.children).findIndex(
+          (card) => card.getBoundingClientRect().top > top,
+        );
+      });
+      expect(nextRow).toBeGreaterThan(0);
+      await page.keyboard.press('ArrowDown');
+      await expect(grid.locator('.mc-pick-card').nth(nextRow)).toHaveClass(/\bsel\b/);
+      await page.keyboard.press('Escape');
+    }
+  } finally {
+    await page.setViewportSize(original);
+  }
+});
+
 test('clicking the picker\'s padding keeps focus in its search', async () => {
   await cell(page, 0).focus();
   await page.keyboard.press('Control+Space');

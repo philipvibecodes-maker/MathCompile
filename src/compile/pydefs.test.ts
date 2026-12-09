@@ -219,3 +219,29 @@ describe('python-def calls in math cells', () => {
     expect(out.cells[1].statements[0].code).toContain('continued(2)');
   });
 });
+
+it('replays the Python dependencies of standalone math exports in worksheet order', () => {
+  const snippets = [
+    'import math as m\noffset = 1',
+    'def helper(x): return m.floor(x) + offset',
+    'def outer(x): return 2 * inner(x)',
+    'def inner(x): return helper(x)',
+  ];
+  const output = compileWorksheet(
+    [...snippets.map(py), math('\\mathrm{outer}(3)'), py('raise RuntimeError("later")')],
+    'python',
+  );
+  expect(output.cellLines[4]).toEqual(['from sympy import *', ...snippets, 'outer(3)']);
+  for (const snippet of snippets)
+    expect(output.program.split(snippet)).toHaveLength(2);
+});
+
+it('keeps a same-cell Python definition in place while supplying its earlier dependencies', () => {
+  const helper = 'def helper(x): return x + 1';
+  const local = 'def outer(x): return 2 * helper(x)';
+  const output = compileWorksheet(
+    [py(helper), math(`\\python{${local}} \\\\ \\mathrm{outer}(3)`)],
+    'python',
+  );
+  expect(output.cellLines[1]).toEqual(['from sympy import *', helper, local, 'outer(3)']);
+});

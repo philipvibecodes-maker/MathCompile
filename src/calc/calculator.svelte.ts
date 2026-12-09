@@ -420,7 +420,11 @@ const cleanLatex = (s: string): string =>
 // elsewhere can't collide. The allocation order across cells is still
 // cell-local — an estimate edge.
 const takeConstFrom = (used: Set<string>): (() => string) =>
-  () => firstFreeCapital(used);
+  () => {
+    const name = firstFreeCapital(used);
+    if (name === undefined) throw new Error('no unused integration constant letters');
+    return name;
+  };
 
 // Wrap every boundless Integrate in Add(…, letter) so the interim shows
 // the same constants codegen emits. Raw shape ['Integrate', body, 'v']
