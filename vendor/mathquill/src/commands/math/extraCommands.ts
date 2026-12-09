@@ -375,8 +375,8 @@ LatexCmds.pod = () =>
     ),
     ['(', ')']
   );
-LatexCmds.bmod = bindBinaryOperator('\\bmod ', 'mod', 'binary mod');
-LatexCmds.mod = bindBinaryOperator('\\mod ', 'mod', 'mod');
+// Both command names insert the same binary operator and serialize as \bmod.
+LatexCmds.mod = LatexCmds.bmod = bindBinaryOperator('\\bmod ', 'mod', 'binary mod');
 
 //======================================================================
 //  Integrals — boundless signs (\iint \antid \oiint \oiiint \iiint …)

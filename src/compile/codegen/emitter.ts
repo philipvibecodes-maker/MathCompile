@@ -748,6 +748,12 @@ export class Emitter {
     return `${this.sp}FiniteSet(${this.emit(n)})`;
   }
 
+  private congruence(left: MathJson, right: MathJson, modulus: MathJson): [string, number] {
+    // Congruence holds when the modulus divides the difference.
+    const difference = this.emit(['Subtract', left, right]);
+    return [`${this.sp}Eq(${this.sp}Mod(${difference}, ${this.emit(modulus)}), 0)`, PREC_ATOM];
+  }
+
   /** Comparison chains. `x < y < z` arrives flat as `Less(x, y, z)`
    * (emit natively chained — `Lt(x, y, z)` is `And(x<y, y<z)`), but
    * mixed chains nest: `1 < x ≤ 2` is `LessEqual(Less(1,x), 2)` and
@@ -1503,21 +1509,14 @@ export class Emitter {
         // `x \equiv a \mod m` — CE parks the modulus in a Mod node.
         const [a, rhs] = args;
         if (isHead(rhs, 'Mod') && rhs.length === 3)
-          return [
-            `${this.sp}Eq(${this.sp}Mod(${this.emit(a)}, ${this.emit(rhs[2])}), ${this.emit(rhs[1])})`,
-            PREC_ATOM,
-          ];
+          return this.congruence(a, rhs[1], rhs[2]);
         return [
           `${this.sp}Eq(${this.emit(a)}, ${this.emit(rhs)})`,
           PREC_ATOM,
         ];
       }
       case 'Congruent':
-        // `x \equiv b \pmod m` — CE's pmod form. [x, b, m] -> Eq(Mod(x, m), b).
-        return [
-          `${this.sp}Eq(${this.sp}Mod(${this.emit(args[0])}, ${this.emit(args[2])}), ${this.emit(args[1])})`,
-          PREC_ATOM,
-        ];
+        return this.congruence(args[0], args[1], args[2]);
       case 'Condition':
       case 'Complement':
       case 'Difference':
@@ -2046,13 +2045,8 @@ export class Emitter {
           );
           return [`${this.fn(name)}(${this.emit(args[1])})`, PREC_ATOM];
         }
-        // `a \equiv b \pmod{m}` — SymPy has no modular-congruence
-        // relation, but Eq(Mod(a, m), b) states it faithfully.
         if (name === 'Congruent' && args.length === 4)
-          return [
-            `${this.sp}Eq(${this.sp}Mod(${this.emit(args[1])}, ${this.emit(args[3])}), ${this.emit(args[2])})`,
-            PREC_ATOM,
-          ];
+          return this.congruence(args[1], args[2], args[3]);
         // Emitted late — callArg mints a Symbol for a bare name arg,
         // which would poison the matrix word-op check above.
         const rendered = args

@@ -32,7 +32,7 @@ export interface LatexRule {
 
 // Read a `{...}` group starting at s[i] (after optional spaces);
 // returns [innerText, indexAfterClosingBrace] or null.
-function readBraceArg(s: string, i: number): [string, number] | null {
+export function readBraceArg(s: string, i: number): [string, number] | null {
   while (s[i] === ' ') i++;
   if (s[i] !== '{') return null;
   let depth = 0;
@@ -384,19 +384,21 @@ export const LATEX_RULES: LatexRule[] = [
       + 'a real but effectively-unused CE infix that mints the '
       + 'CircledAst head, which codegen lowers operand-typed: vectors '
       + 'to .cross(), all-set operands to the Cartesian *, scalar '
-      + '\\times to multiplication. Literal \\otimes stays free for the '
+      + '\\times to multiplication. A postfix percent followed by \\times '
+      + 'uses ordinary multiplication. Literal \\otimes stays free for the '
       + 'Kronecker product; literal \\circledast reads as \\times. '
       + 'An even backslash count before it is a row separator + '
       + 'literal text, not the command.',
     applies: /\\times(?![a-zA-Z])/,
     rewrite: (s) =>
       s.replace(
-        /(?<!\\)((?:\\\\)*)\\times(?![a-zA-Z])/g,
-        '$1\\circledast',
+        /(?<!\\)((?:\\\\)*)(\\%\s*)?\\times(?![a-zA-Z])/g,
+        (match, prefix: string, percent?: string) => percent ? match : `${prefix}\\circledast`,
       ),
     tests: [
       ['u \\times v', 'u \\circledast v'],
       ['2 \\times 3', '2 \\circledast 3'],
+      ['5\\% \\times 2', '5\\% \\times 2'],
       ['\\mathbb{R}^{m\\times n}', '\\mathbb{R}^{m\\circledast n}'],
       ['\\timestwo', '\\timestwo'],
       ['x\\\\times y', 'x\\\\times y'],

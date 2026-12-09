@@ -2384,3 +2384,15 @@ body {
   color: var(--text);
   border-color: var(--text);
 }
+
+/* Mark the next factor after a postfix percent. The cursor can sit in the gap. */
+math-field .mq-percent:has(+ .mq-cursor:last-child) {
+  margin-inline-end: 0.16em;
+}
+
+math-field :is(.mq-percent, .mq-percent + .mq-cursor)
+  + :is(.mq-digit, var, .mq-bracket-container, .mq-fraction, .mq-sqrt-container) {
+  margin-inline-start: 0.16em;
+  text-decoration: underline dotted var(--danger);
+  text-underline-offset: 0.16em;
+}

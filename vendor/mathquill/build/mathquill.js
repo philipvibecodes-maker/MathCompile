@@ -9736,7 +9736,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
     LatexCmds['%'] = /** @class */ (function (_super) {
         __extends(class_14, _super);
         function class_14() {
-            return _super.call(this, '\\%', h.text('%'), 'percent') || this;
+            return _super.call(this, '\\%', h('span', { class: 'mq-nonSymbola mq-percent' }, [h.text('%')])) || this;
         }
         class_14.prototype.parser = function () {
             var optWhitespace = Parser.optWhitespace;
@@ -9750,7 +9750,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                 .or(_super.prototype.parser.call(this));
         };
         return class_14;
-    }(NonSymbolaSymbol));
+    }(MQSymbol));
     LatexCmds['\u2225'] = LatexCmds.parallel = bindVanillaSymbol('\\parallel ', '&#x2225;', 'parallel');
     LatexCmds['\u2226'] = LatexCmds.nparallel = bindVanillaSymbol('\\nparallel ', '&#x2226;', 'not parallel');
     LatexCmds['\u27c2'] = LatexCmds.perp = bindVanillaSymbol('\\perp ', '&#x27C2;', 'perpendicular');
@@ -12830,8 +12830,8 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
             ]);
         }), ['(', ')']);
     };
-    LatexCmds.bmod = bindBinaryOperator('\\bmod ', 'mod', 'binary mod');
-    LatexCmds.mod = bindBinaryOperator('\\mod ', 'mod', 'mod');
+    // Both command names insert the same binary operator and serialize as \bmod.
+    LatexCmds.mod = LatexCmds.bmod = bindBinaryOperator('\\bmod ', 'mod', 'binary mod');
     //======================================================================
     //  Integrals \u2014 boundless signs (\iint \antid \oiint \oiiint \iiint \u2026)
     //======================================================================
