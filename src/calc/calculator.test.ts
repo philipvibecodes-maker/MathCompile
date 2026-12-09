@@ -817,13 +817,13 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
     ).toBe(F('(sp.Matrix([[1, 0], [0, 1]])).pinv()'));
   });
 
-  it('executes matrix and list assignments without display code', () => {
+  it('executes matrix and row-vector assignments without display code', () => {
     const prog = calc(String.raw`\displaylines{A=\begin{pmatrix}1&0\\0&1\end{pmatrix}\\ B=A\\ a=I_2\\ u=[1,2,3]\\ v=u}`);
     expect(prog.statements).toEqual([
       'A = sp.Matrix([[1, 0], [0, 1]])',
       'B = A',
       'a = sp.eye(2)',
-      'u = [1, 2, 3]',
+      'u = sp.Matrix([[1, 2, 3]])',
       'v = u',
     ].map((code) => ({ code, silent: true, declaration: true })));
   });

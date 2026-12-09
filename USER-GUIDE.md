@@ -155,6 +155,8 @@ columns and `\\` ends a row in the stored LaTeX. The bare forms
 `\pmatrix{a&b\\c&d}` and friends also work — one brace argument, no
 `\begin`.
 
+Square brackets such as `[a,b,c]` make a matrix with one row. Use a matrix grid for multiple rows.
+
 #### Matrix operations
 
 `det` is an upright name (works with or without Smart mode); the rest
@@ -260,6 +262,8 @@ as a command; use one of these instead.
 | Set-builder | `\{ x \in \R \mid x > 0 \}` | \(\{x \in \mathbb{R} \mid x > 0\}\) |
 | Indexed union / intersection | `\bigcup` `\bigcap`, then `_{i=1}^{n}` | \(\bigcup_{i=1}^{n} A_i\), \(\bigcap_{i=1}^{n} A_i\) |
 | Interval | `(a,b)`, `[a,b)`, `[a,b]` | \((a,b)\), \([a,b)\), \([a,b]\) — parens/brackets auto-pair |
+
+Use `x \in [a,b]` to test membership in a closed interval. To assign the closed interval to a name, write `I = [a,b] \cap \mathbb{R}`.
 
 Type `let` in Smart mode or enter `\let` to declare an assumption. For
 example, `let a > 0` makes `a` positive. Assumptions affect later calculations
@@ -561,8 +565,10 @@ engine status.
 A statement that opens with `\text{plot}` draws an interactive figure
 in place of a result row — type `plot` in Smart mode, or `\plot` as a
 command. The marker binds the whole statement: `\text{plot} x^2 + y^2`
-plots all of \(x^2+y^2\). The free variables pick the plot kind, and a
-column vector (a `\pmatrix` column) is component-wise:
+plots all of \(x^2+y^2\). The free variables pick the plot kind. A row or
+column vector gives one output coordinate per entry. A `cases` block can
+give a tuple or vector on each branch, with the same number of coordinates
+in every branch.
 
 | You write | Draws |
 | --- | --- |

@@ -87,13 +87,37 @@ export const isParenTuple = (v: MathJson): v is MathJson[] =>
   isString(v[2]) &&
   unquote(v[2]) === '(,)';
 
-// `[a,b]` in expression position is the same closed interval the
-// `v = [a,b]` binding reads and the Interval CE mints on its own in
-// set context (`x \in [a,b]`, `[a,b)`). Every raw 2-element List is a
-// bracket pair — `\{…\}` parses as Set, paren pairs carry a Delimiter
-// spec — so each becomes Interval; 3+-element Lists stay sequences.
-// Two shapes keep their List nodes: Matrix rows are structural, and a
-// destructuring bind (`[x,y] = [1,2]`) needs a real iterable list.
+// Which alternates conditions and values. Piecewise uses [value, condition]
+// pairs. A trailing value with no condition is the default branch.
+export function piecewiseBranches(
+  h: 'Which' | 'Piecewise',
+  args: MathJson[],
+): { condition: MathJson; value: MathJson }[] {
+  if (h === 'Piecewise')
+    return args.map((piece) => isArray(piece) && head(piece) === 'List' && piece.length === 3
+      ? { condition: piece[2], value: piece[1] }
+      : { condition: 'True', value: piece });
+  const branches: { condition: MathJson; value: MathJson }[] = [];
+  for (let i = 0; i < args.length; i += 2) {
+    branches.push(i + 1 < args.length
+      ? { condition: args[i], value: args[i + 1] }
+      : { condition: 'True', value: args[i] });
+  }
+  return branches;
+}
+
+// Flatten a concrete row or column matrix, preserving coordinate order.
+export function vectorMatrixElements(node: MathJson): MathJson[] | undefined {
+  if (!isArray(node) || head(node) !== 'Matrix' || node.length !== 2 ||
+      !isArray(node[1]) || head(node[1]) !== 'List') return undefined;
+  const rows = node[1].slice(1);
+  if (rows.length === 0 || !rows.every((row) => isArray(row) && head(row) === 'List'))
+    return undefined;
+  const vectors = rows as MathJson[][];
+  return vectors.length === 1 || vectors.every((row) => row.length === 2)
+    ? vectors.flatMap((row) => row.slice(1))
+    : undefined;
+}
 
 // TeX spacing commands CE wraps in nodes (`\,` -> HorizontalSpacing).
 // They carry no value — dropped from implicit-multiplication chains so

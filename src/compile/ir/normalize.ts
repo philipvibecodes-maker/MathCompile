@@ -31,6 +31,7 @@ import {
   flattenEqual,
   isDefMark,
   normalizeStatementEqual,
+  preparePlotExpression,
   REL_CHAIN,
   splitPlotMark,
   underVarDomain,
@@ -1271,9 +1272,17 @@ export function normalizeIR(
       if (rest !== undefined) {
         // `\text{plot} f \text{ for } cond` — the for-clause is the
         // sampling domain; peel it off the plotted expression.
+        const plotBody = (expr: MathJson): MathJson =>
+          preparePlotExpression(normalize(expr, false), () =>
+            pushIssue(
+              'error',
+              'plot: piecewise branches must all return vectors of the same length. ' +
+                'Write one cases expression per coordinate to specify the components.',
+            ),
+          );
         if (isArray(rest) && head(rest) === 'Comprehension' && rest.length === 3)
-          return ['Plot', normalize(rest[1], false), normalize(rest[2], false)];
-        return ['Plot', normalize(rest, false)];
+          return ['Plot', plotBody(rest[1]), normalize(rest[2], false)];
+        return ['Plot', plotBody(rest)];
       }
     }
 

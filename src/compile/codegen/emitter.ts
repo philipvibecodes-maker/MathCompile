@@ -707,8 +707,7 @@ export class Emitter {
     const off = headOf(n) === 'call' ? 2 : 1;
     const h = off === 2 ? n[1] : headOf(n);
     if (h === 'Set' || h === 'FiniteSet') return n.length > off;
-    // A bare `List` (`[0,1]`) emits a python list — finite, iterable.
-    // A Matrix literal iterates its elements — a paren tuple is one.
+    // Lists and matrices both iterate their elements.
     if (h === 'List' || h === 'Matrix') return n.length > off;
     if (h === 'Union' || h === 'Intersection')
       return n.slice(off).every((a) => this.isFiniteSet(a));
@@ -1577,6 +1576,8 @@ export class Emitter {
       case 'Matrix': {
         const rows =
           args.length === 1 && isHead(args[0], 'List') ? args[0].slice(1) : args;
+        if (rows.length === 1 && isHead(rows[0], 'List') && rows[0].length === 1)
+          return [`${this.sp}Matrix(1, 0, [])`, PREC_ATOM];
         const text = rows
           .map((r: MathJson) =>
             isHead(r, 'List')

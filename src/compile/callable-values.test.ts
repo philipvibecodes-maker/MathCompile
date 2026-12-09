@@ -27,8 +27,8 @@ it.each([
   expect(result.cells[1].statements[0]?.code).toContain(`${name}()`);
 });
 
-it('preserves an empty list and a zero-argument word call', () => {
-  expect(normalizeIR(parseCellLatex('[]')).ir).toEqual(['List']);
+it('preserves an empty matrix row and a zero-argument word call', () => {
+  expect(normalizeIR(parseCellLatex('[]')).ir).toEqual(['Matrix', ['List', ['List']]]);
   expect(normalizeIR(parseCellLatex(String.raw`\mathrm{foo}()`)).ir).toEqual(['call', 'foo']);
 });
 

@@ -154,19 +154,19 @@ const FIXTURES: {
     latex: '[1,2,3] \\bullet [4,5,6]',
     expectedIR: [
       'CircleMinus',
-      ['List', 1, 2, 3],
-      ['List', 4, 5, 6],
+      ['Matrix', ['List', ['List', 1, 2, 3]]],
+      ['Matrix', ['List', ['List', 4, 5, 6]]],
     ],
-    expectedPython: ['sp.Matrix([1, 2, 3]).dot(sp.Matrix([4, 5, 6]))'],
+    expectedPython: ['sp.Matrix([[1, 2, 3]]).dot(sp.Matrix([[4, 5, 6]]))'],
   },
   {
     latex: '[1,2,3] \\dotproduct [4,5,6]',
     expectedIR: [
       'CircleMinus',
-      ['List', 1, 2, 3],
-      ['List', 4, 5, 6],
+      ['Matrix', ['List', ['List', 1, 2, 3]]],
+      ['Matrix', ['List', ['List', 4, 5, 6]]],
     ],
-    expectedPython: ['sp.Matrix([1, 2, 3]).dot(sp.Matrix([4, 5, 6]))'],
+    expectedPython: ['sp.Matrix([[1, 2, 3]]).dot(sp.Matrix([[4, 5, 6]]))'],
   },
   {
     // \cdot is real multiplication even between vectors — bracket
@@ -175,10 +175,10 @@ const FIXTURES: {
     latex: '[1,2,3] \\cdot [4,5,6]',
     expectedIR: [
       'Multiply',
-      ['List', 1, 2, 3],
-      ['List', 4, 5, 6],
+      ['Matrix', ['List', ['List', 1, 2, 3]]],
+      ['Matrix', ['List', ['List', 4, 5, 6]]],
     ],
-    expectedPython: ['sp.Matrix([1, 2, 3]) * sp.Matrix([4, 5, 6])'],
+    expectedPython: ['sp.Matrix([[1, 2, 3]]) * sp.Matrix([[4, 5, 6]])'],
   },
   {
     // Implicit multiplication keeps user order too.
@@ -193,10 +193,10 @@ const FIXTURES: {
     latex: '[1,2,3] \\times [4,5,6]',
     expectedIR: [
       'CircledAst',
-      ['List', 1, 2, 3],
-      ['List', 4, 5, 6],
+      ['Matrix', ['List', ['List', 1, 2, 3]]],
+      ['Matrix', ['List', ['List', 4, 5, 6]]],
     ],
-    expectedPython: ['sp.Matrix([1, 2, 3]).cross(sp.Matrix([4, 5, 6]))'],
+    expectedPython: ['sp.Matrix([[1, 2, 3]]).cross(sp.Matrix([[4, 5, 6]]))'],
   },
   {
     // `u \times v` on undeclared symbols — not vectors, so \times
@@ -219,9 +219,9 @@ const FIXTURES: {
     ],
   },
   {
-    // A list-bound name wraps in sp.Matrix for .cross.
+    // A bracket row binds a matrix name.
     latex: 'u = [1,2,3] \\\\ u \\times [4,5,6]',
-    expectedPython: ['u = [1, 2, 3]', 'sp.Matrix(u).cross(sp.Matrix([4, 5, 6]))'],
+    expectedPython: ['u = sp.Matrix([[1, 2, 3]])', 'u.cross(sp.Matrix([[4, 5, 6]]))'],
   },
   {
     // Set × set is the Cartesian product — same `*` Multiply emits.
@@ -251,7 +251,7 @@ const FIXTURES: {
     // \nabla \times F is the curl — the \nabla Error operand the
     // nabla-gradient rule leaves folds to the Nabla head.
     latex: '\\nabla \\times [x^2, y, z]',
-    expectedIR: ['CircledAst', ['Nabla'], ['List', ['Power', 'x', 2], 'y', 'z']],
+    expectedIR: ['CircledAst', ['Nabla'], ['Matrix', ['List', ['List', ['Power', 'x', 2], 'y', 'z']]]],
     expectedPython: [
       "x, y, z = sp.symbols('x y z')",
       'sp.Matrix([sp.diff(z, y) - sp.diff(y, z), sp.diff(x**2, z) - sp.diff(z, x), sp.diff(y, x) - sp.diff(x**2, y)])',
@@ -262,7 +262,7 @@ const FIXTURES: {
     // the way in. Literal vectors emit per-component diffs (no
     // re-emitted Matrix literal per term).
     latex: '\\nabla \\cdot [x^2, y, z]',
-    expectedIR: ['CircleMinus', ['Nabla'], ['List', ['Power', 'x', 2], 'y', 'z']],
+    expectedIR: ['CircleMinus', ['Nabla'], ['Matrix', ['List', ['List', ['Power', 'x', 2], 'y', 'z']]]],
     expectedPython: [
       "x, y, z = sp.symbols('x y z')",
       "sp.diff(x**2, sp.Symbol('x')) + sp.diff(y, sp.Symbol('y')) + sp.diff(z, sp.Symbol('z'))",
@@ -278,7 +278,7 @@ const FIXTURES: {
   },
   {
     latex: '\\nabla \\bullet [x^2, y, z]',
-    expectedIR: ['CircleMinus', ['Nabla'], ['List', ['Power', 'x', 2], 'y', 'z']],
+    expectedIR: ['CircleMinus', ['Nabla'], ['Matrix', ['List', ['List', ['Power', 'x', 2], 'y', 'z']]]],
     expectedPython: [
       "x, y, z = sp.symbols('x y z')",
       "sp.diff(x**2, sp.Symbol('x')) + sp.diff(y, sp.Symbol('y')) + sp.diff(z, sp.Symbol('z'))",
@@ -1356,11 +1356,11 @@ const FIXTURES: {
     ],
   },
   {
-    // A bracket list is not a tuple — stays a python list.
+    // A bracket expression constructs a row matrix.
     latex: '[a,b,c]',
     expectedPython: [
       "a, b, c = sp.symbols('a b c')",
-      '[a, b, c]',
+      'sp.Matrix([[a, b, c]])',
     ],
   },
   {
@@ -1925,16 +1925,11 @@ const FIXTURES: {
     ],
   },
   {
-    // `I = [a,b]` / `I = (a,b)` binds an Interval, not a list — CE
-    // only mints Interval in membership context, so a 2-element List
-    // (or Delimiter(Sequence)) bind is rewritten at parse, brackets
-    // deciding openness. Infinite domain → imageset check, not
-    // iteration.
-    latex: '\\displaylines{I=[0,1]\\\\ \\forall x\\in I,\\ x>0}',
+    // In a membership domain, a square-bracket pair is a closed interval.
+    latex: '\\forall x\\in [0,1],\\ x>0',
     expectedPython: [
       'x = sp.Symbol("x")',
-      'I_ = sp.Interval(0, 1)',
-      'sp.Not(sp.Contains(sp.false, sp.ImageSet(sp.Lambda(x, sp.Gt(x, 0)), I_), evaluate=False))',
+      'sp.Not(sp.Contains(sp.false, sp.ImageSet(sp.Lambda(x, sp.Gt(x, 0)), sp.Interval(0, 1)), evaluate=False))',
     ],
   },
   {
@@ -1954,13 +1949,11 @@ const FIXTURES: {
     ],
   },
   {
-    // A 3+-element bracket list stays a python list — finite and
-    // iterable for quantifiers; Contains/set ops splat it as
-    // `FiniteSet(*B)` (`FiniteSet(B)` on a list raises TypeError).
+    // Bracket rows are finite and iterable for quantifiers and membership.
     latex: '\\displaylines{B=[1,2,3]\\\\ \\forall x\\in B,\\ x>0}',
     expectedPython: [
       'x = sp.Symbol("x")',
-      'B = [1, 2, 3]',
+      'B = sp.Matrix([[1, 2, 3]])',
       'sp.And(*[(sp.Gt(x, 0)).subs(x, _e) for _e in B])',
     ],
   },
@@ -1968,42 +1961,36 @@ const FIXTURES: {
     latex: '\\displaylines{B=[1,2,3]\\\\ x\\in B}',
     expectedPython: [
       'x = sp.Symbol("x")',
-      'B = [1, 2, 3]',
+      'B = sp.Matrix([[1, 2, 3]])',
       'sp.Contains(x, sp.FiniteSet(*B))',
     ],
   },
   {
-    // A bare `[a,b]` is the same closed interval `I = [a,b]` binds —
-    // CE only mints Interval in set context (`x ∈ [a,b]`, `[a,b)`),
-    // leaving the bracket pair as a 2-element List in expression
-    // position; the parse-stage rewrite closes that gap everywhere.
+    // A bracket pair in value position gives a two-column row.
     latex: '[0,1]',
-    expectedPython: ['sp.Interval(0, 1)'],
+    expectedPython: ['sp.Matrix([[0, 1]])'],
   },
   {
     latex: '[a,b]',
     expectedPython: [
       'a, b = sp.symbols(\'a b\')',
-      'sp.Interval(a, b)',
+      'sp.Matrix([[a, b]])',
     ],
   },
   {
     // `\left[…\right]` spellings parse to the same List node.
     latex: '\\left[0,1\\right]',
-    expectedPython: ['sp.Interval(0, 1)'],
+    expectedPython: ['sp.Matrix([[0, 1]])'],
   },
   {
-    // Nested `[a,b]` reads as the interval too — here a finite set of
-    // two closed intervals.
+    // As set members, row matrices use the existing tuple representation.
     latex: '\\{[0,1], [2,3]\\}',
     expectedPython: [
-      'sp.FiniteSet(sp.Interval(0, 1), sp.Interval(2, 3))',
+      'sp.FiniteSet(sp.Tuple(0, 1), sp.Tuple(2, 3))',
     ],
   },
   {
-    // `[x,y] = [1,2]` destructures — the bound value must stay a real
-    // iterable list (an Interval isn't iterable), so the rhs keeps its
-    // List node.
+    // A bracket destructuring statement unpacks the individual entries.
     latex: '[x,y] = [1,2]',
     expectedPython: ['x, y = [sp.Integer(1), sp.Integer(2)]'],
   },

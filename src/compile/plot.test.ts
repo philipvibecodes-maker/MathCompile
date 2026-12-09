@@ -402,3 +402,26 @@ it('plot bounds distinguish Pi from the variable in a chained inequality', () =>
   });
   expect(program.statements[0].code).toContain('"x": (0, pi)');
 });
+
+it('splits plotted cases into scalar coordinates in both compilation targets', () => {
+  const latex = String.raw`\text{plot}\ \begin{cases}\left(x,y\right)&x<0\\\left(-y,x\right)&x\ \ge0\end{cases}`;
+  const coordX = '_mc_piecewise([(lambda: Lt(x, 0), lambda: x), (lambda: Ge(x, 0), lambda: -y)])';
+  const coordY = '_mc_piecewise([(lambda: Lt(x, 0), lambda: y), (lambda: Ge(x, 0), lambda: x)])';
+  expect(calcCode(latex)).toBe(`_mc_display_value = _mc_plot(Matrix([[${coordX}, ${coordY}]]))`);
+  expect(pyLines(latex)).toContain(
+    `plot_vector_field((${coordX.replaceAll('Lt(', 'sp.Lt(').replaceAll('Ge(', 'sp.Ge(')}, ${coordY.replaceAll('Lt(', 'sp.Lt(').replaceAll('Ge(', 'sp.Ge(')}), (x, -3, 3), (y, -3, 3))`,
+  );
+});
+
+it('plots bracket rows and keeps an explicit domain', () => {
+  expect(calcCode(String.raw`\text{plot} \left[t,t^2\right] \text{ for } t\in[0,2]`))
+    .toBe('_mc_display_value = _mc_plot(Matrix([[t, t**2]]), {"t": (0, 2)})');
+});
+
+it('explains why branches with different numbers of coordinates cannot be plotted', () => {
+  const latex = String.raw`\text{plot} \begin{cases}(x,y)&x<0\\(x,y,x+y)&\text{otherwise}\end{cases}`;
+  const program = compileCellForCalc({ json: parseCellLatex(latex) });
+  expect(program.issues).toEqual([
+    expect.objectContaining({ severity: 'error', message: expect.stringContaining('vectors of the same length') }),
+  ]);
+});

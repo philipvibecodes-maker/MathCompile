@@ -867,7 +867,7 @@ export const NOTATION: Notation[] = [
     probes: [
       {
         latex: '[1,2,3] \\bullet [4,5,6]',
-        expect: 'sp.Matrix([1, 2, 3]).dot(sp.Matrix([4, 5, 6]))',
+        expect: 'sp.Matrix([[1, 2, 3]]).dot(sp.Matrix([[4, 5, 6]]))',
       },
       { latex: '2 \\cdot 3', expect: '2 * 3' },
     ],
@@ -907,7 +907,7 @@ export const NOTATION: Notation[] = [
     probes: [
       {
         latex: '[1,2,3] \\otimes [4,5,6]',
-        expect: 'sp.kronecker_product(sp.Matrix([1, 2, 3]), sp.Matrix([4, 5, 6]))',
+        expect: 'sp.kronecker_product(sp.Matrix([[1, 2, 3]]), sp.Matrix([[4, 5, 6]]))',
       },
     ],
     note: 'concrete -> sp.kronecker_product; MatrixExpr -> '
@@ -1007,7 +1007,7 @@ export const NOTATION: Notation[] = [
     probes: [
       {
         latex: '[1,2,3] \\times [4,5,6]',
-        expect: 'sp.Matrix([1, 2, 3]).cross(sp.Matrix([4, 5, 6]))',
+        expect: 'sp.Matrix([[1, 2, 3]]).cross(sp.Matrix([[4, 5, 6]]))',
       },
     ],
     note: '\\times rewrites to \\circledast in latex.ts — the '

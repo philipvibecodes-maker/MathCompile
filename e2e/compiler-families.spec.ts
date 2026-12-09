@@ -94,3 +94,23 @@ test('evaluates concrete-only methods and rejects non-vector field shapes', asyn
   await expect(rows.nth(4)).toContainText('E');
   await expect(page.locator('.calc-issues')).toContainText('curl needs a 3-vector field');
 });
+
+test('plots tuple-valued cases as a two-dimensional field', async () => {
+  test.setTimeout(120_000);
+  await evaluate(String.raw`\text{plot}\ \begin{cases}\left(x,y\right)&x<0\\\left(-y,x\right)&x\ \ge0\end{cases}`);
+  const plot = page.locator('.js-plotly-plot');
+  await expect(plot).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.calc-issues .issue-error')).toHaveCount(0);
+  const samples = await plot.evaluate((el) => {
+    const figure = el as Element & {
+      data: { type: string; name: string; x: number[]; y: number[]; u: number[]; v: number[] }[];
+    };
+    const field = figure.data.find((trace) => trace.name === 'field');
+    if (field?.type !== 'quiver') return undefined;
+    return [-3, 3].map((x) => {
+      const i = field.x.findIndex((value, j) => value === x && field.y[j] === -2.25);
+      return [field.u[i], field.v[i]];
+    });
+  });
+  expect(samples).toEqual([[-3, -2.25], [2.25, 3]]);
+});
