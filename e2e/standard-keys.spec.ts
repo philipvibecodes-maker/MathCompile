@@ -17,6 +17,15 @@ test.beforeEach(async () => {
   await clearFirstCell(page);
 });
 
+test('typing a postfix percent leaves a gap before the caret immediately', async () => {
+  const mf = page.locator('math-field').first();
+  await mf.pressSequentially('5%');
+  const gap = await mf.locator('.mq-percent + .mq-cursor').evaluate((cursor) =>
+    cursor.getBoundingClientRect().left - cursor.previousElementSibling!.getBoundingClientRect().right
+  );
+  expect(gap).toBeGreaterThan(0);
+});
+
 test('Tab at the end of the last line leaves the field', async () => {
   const mf = page.locator('math-field').first();
   await mf.pressSequentially('x+y', { delay: 20 });

@@ -46,7 +46,7 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
     const prog = calc(latex);
     expect(prog.issues).toContainEqual({
       severity: 'error',
-      message: 'Expected an operator after %. Use × to multiply, or replace % with \\mod for the remainder.',
+      message: 'Expected an operator after %. Use * to multiply, or replace % with \\mod for the remainder.',
     });
     expect(prog.statements.every(({ code }) => !code)).toBe(true);
   });
