@@ -33,6 +33,8 @@ export function describeError(node: MathJson[]): string {
       return 'unclosed \\begin{...} — missing \\end{...}';
     case 'expected-closing-delimiter':
       return `missing closing brace${hint ? ` near${hint}` : ''}`;
+    case 'percent-missing-operator':
+      return 'Expected an operator after %. Use × to multiply, or replace % with \\mod for the remainder.';
     case 'parse-failed':
       return "couldn't parse this — check for a typo";
     default:

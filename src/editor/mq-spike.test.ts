@@ -29,6 +29,21 @@ describe('MathQuill spike (headless)', () => {
     expect(out.prod).toContain('\\prod');
   });
 
+  it('marks the postfix percent in the DOM without changing its serialization', () => {
+    const { el, mq } = mountAppField();
+    type(mq, '5%2');
+    expect(mq.latex()).toBe(String.raw`5\%2`);
+    expect(el.querySelector('.mq-percent')?.nextElementSibling?.textContent).toBe('2');
+  });
+
+  it('expands the typed mod command to the binary mod operator', () => {
+    const { mq } = mountAppField();
+    type(mq, String.raw`5\mod`);
+    mq.keystroke('Enter');
+    type(mq, '2');
+    expect(mq.latex()).toBe(String.raw`5\bmod2`);
+  });
+
   it('.write preserves empty blocks; caret traverses sub then sup', () => {
     const { mq } = mountRaw();
     mq.write('\\int_{ }^{ }');

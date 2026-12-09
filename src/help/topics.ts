@@ -692,8 +692,8 @@ export const HELP_TOPICS: HelpTopic[] = [
     id: 'mod',
     goal: 'Modulo',
     keywords: 'mod modulo remainder bmod',
-    how: 'a \\bmod b',
-    insert: '\\bmod',
+    how: 'type a, then \\mod ⏎, then b',
+    insert: '\\mod',
   },
   {
     id: 'gcd',

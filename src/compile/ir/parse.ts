@@ -1,5 +1,5 @@
 import { ComputeEngine } from '@cortex-js/compute-engine';
-import { applyLatexRules, outputLatex, PRE_PARSE_RULES } from '../latex';
+import { applyLatexRules, outputLatex, PRE_PARSE_RULES, readBraceArg } from '../latex';
 import { pythonSourceNode } from './normalized';
 import { delimiterArgs, head, isArray, isDelimiterGroup, isString, isSymbolString } from './shapes';
 import type { MathJson } from './types';
@@ -213,6 +213,24 @@ const bigSetOps = (node: MathJson): MathJson => {
   return out.length === 1 ? (out[0] as MathJson) : ([h, ...out] as MathJson);
 };
 
+// Percent is postfix. Require an explicit operator before an adjacent
+// factor. Walk TeX commands so escaped backslashes and text stay literal.
+const PERCENT_FACTOR = /^\s*(?:[\p{L}\p{N}({\[]|\.\d|\\(?:[({\[]|(?:left|frac|dfrac|tfrac|sqrt|begin|pi|theta|alpha|beta|gamma|phi|sin|cos|tan|log|ln|exp|operatorname|mathrm|mathit)(?![A-Za-z])))/u;
+
+function hasAdjacentPercentFactor(latex: string): boolean {
+  if (!latex.includes('\\%')) return false;
+  const commands = /\\(?:[A-Za-z]+|[^\n])/g;
+  for (let match = commands.exec(latex); match; match = commands.exec(latex)) {
+    if (/^\\(?:text|textbf|textit|textrm|textsf|texttt)$/.test(match[0])) {
+      const group = readBraceArg(latex, commands.lastIndex);
+      if (group) commands.lastIndex = group[1];
+    } else if (match[0] === '\\%' && PERCENT_FACTOR.test(latex.slice(commands.lastIndex))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // Parse a cell's LaTeX into raw MathJSON. Multiple statements become a
 // `["Block", ...]` node so downstream code sees one tree per cell. Parse
 // failures degrade to an Error node — the pipeline reports, never throws.
@@ -223,6 +241,7 @@ export function parseCellLatex(latex: string): MathJson | undefined {
   // One statement string -> its raw MathJSON node, with the post-parse
   // rewrites the latex known only here applies.
   const parseStatement = (s: string): MathJson => {
+    if (hasAdjacentPercentFactor(s)) return ['Error', "'percent-missing-operator'"];
     let j: MathJson;
     try {
       // `form: 'raw'` skips CE canonicalization so the user's term order

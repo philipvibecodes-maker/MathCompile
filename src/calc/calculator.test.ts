@@ -37,6 +37,31 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
     expect(prog.statements).toEqual([{ code: F('x + 1') }]);
   });
 
+  it.each([
+    String.raw`5\%2`,
+    String.raw`5\%\,2`,
+    String.raw`5\%x`,
+    String.raw`5\%\left(2\right)`,
+  ])('requires an operator after a percent before a factor in %s', (latex) => {
+    const prog = calc(latex);
+    expect(prog.issues).toContainEqual({
+      severity: 'error',
+      message: 'Expected an operator after %. Use × to multiply, or replace % with \\mod for the remainder.',
+    });
+    expect(prog.statements.every(({ code }) => !code)).toBe(true);
+  });
+
+  it('accepts postfix percent, explicit multiplication, and binary mod', () => {
+    expect(calc(String.raw`5\%`).statements[0].code).toBe(F('sp.Float("0.05", 15)'));
+    const product = calc(String.raw`5\%\times2`);
+    expect(product.issues).toEqual([]);
+    expect(product.statements[0].code).toBe(F('sp.Float("0.05", 15) * 2'));
+    expect(calc(String.raw`5\bmod 2`).statements[0].code).toBe(F('sp.Mod(5, 2)'));
+    expect(calc(String.raw`\text{5\%2}`).issues).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('Expected an operator') })]),
+    );
+  });
+
   it('emits per-statement rows for multi-line cells', () => {
     const prog = calc('1+1\\\\ 2+3');
     expect(prog.statements).toEqual([
