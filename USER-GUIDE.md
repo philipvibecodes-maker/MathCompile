@@ -376,7 +376,7 @@ vector field; `\Delta` stays display notation.
 Topology rows are notation — unions, intersections, closures, and
 maps display but carry no topological semantics. One exception to
 know: `\cong` is read by the compiler as modular congruence
-(`x \cong b \pmod m` → `Eq(Mod(x, m), b)`), not isomorphism.
+(`x \cong b \pmod m` → `Eq(Mod(x - b, m), 0)`), not isomorphism.
 
 ### Complex analysis
 
@@ -411,7 +411,7 @@ know: `\cong` is read by the compiler as modular congruence
 | Congruence mod m | `x \equiv b \pmod{m}` | \(x \equiv b \pmod{m}\) |
 
 The modular form compiles: `x \equiv b \pmod{m}` lowers to
-`Eq(Mod(x, m), b)`. Group notation (`\langle`, `\circ`, `\star`,
+`Eq(Mod(x - b, m), 0)`. Group notation (`\langle`, `\circ`, `\star`,
 `\trianglelefteq`) is display-level — infix symbols, no algebraic
 structure attached.
 

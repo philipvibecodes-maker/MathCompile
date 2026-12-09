@@ -250,7 +250,7 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
       F('sp.Intersection(sp.Interval(1, 2), sp.Interval(0, 3, right_open=True))'),
     );
     expect(calc('x\\equiv1\\mod2').statements[0].code).toBe(
-      F('sp.Eq(sp.Mod(x, 2), 1)'),
+      F('sp.Eq(sp.Mod(x - 1, 2), 0)'),
     );
     const mem = calc('let x\\in\\left[0,\\infty\\right)');
     expect(mem.prelude).toContain('x = sp.Symbol("x", real=True)');
@@ -356,8 +356,30 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
       F('sp.Complement(sp.FiniteSet(1, 2), sp.FiniteSet(2))'),
     );
     expect(calc('x\\equiv3\\pmod{7}').statements[0].code).toBe(
-      F('sp.Eq(sp.Mod(x, 7), 3)'),
+      F('sp.Eq(sp.Mod(x - 3, 7), 0)'),
     );
+  });
+
+  it.each([
+    [String.raw`8\equiv5\pmod{3}`, '8 - 5, 3'],
+    [String.raw`5\equiv8\pmod{3}`, '5 - 8, 3'],
+    [String.raw`2\equiv-1\pmod{3}`, '2 - -1, 3'],
+    [String.raw`-1\equiv2\pmod{3}`, '-1 - 2, 3'],
+    [String.raw`8\equiv5\mod3`, '8 - 5, 3'],
+    [String.raw`x\equiv(y+1)\pmod{m}`, 'x - (y + 1), m'],
+  ])('tests divisibility of the difference for %s', (latex, modArgs) => {
+    const prog = calc(latex);
+    expect(prog.issues).toEqual([]);
+    expect(prog.statements[0].code).toBe(F(`sp.Eq(sp.Mod(${modArgs}), 0)`));
+  });
+
+  it('uses the same divisibility check for call-tier Congruent', () => {
+    const prog = compileCellForCalc(
+      { json: ['call', 'Congruent', 5, 8, 3] },
+      { importAll: false },
+    );
+    expect(prog.issues).toEqual([]);
+    expect(prog.statements[0].code).toBe(F('sp.Eq(sp.Mod(5 - 8, 3), 0)'));
   });
 
   it('distributes differentials across iterated integrals', () => {

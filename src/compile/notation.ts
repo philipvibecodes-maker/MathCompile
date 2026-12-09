@@ -1055,7 +1055,7 @@ export const NOTATION: Notation[] = [
     callTier: true,
     callSympy: 'Congruent',
     probes: [
-      { latex: 'a \\equiv b \\pmod{m}', expect: 'sp.Eq(sp.Mod(a, m), b)' },
+      { latex: 'a \\equiv b \\pmod{m}', expect: 'sp.Eq(sp.Mod(a - b, m), 0)' },
     ],
     note: 'a ≡ b (mod m) — codegen\'s call branch lowers the 4-arg form; '
       + 'the rename keeps the rest as sp.Congruent, not a worksheet fn',
