@@ -6,14 +6,23 @@ const cells = (...sources: string[]) => sources.map((source) => ({ json: parseCe
 const block = (...lines: string[]) => String.raw`\displaylines{${lines.join(String.raw`\\`)}}`;
 const matrix = String.raw`\begin{pmatrix}2&1\\1&2\end{pmatrix}`;
 
-it('retains matrix, list and set kinds after tuple unpacking', () => {
+it.each([
+  ['[]', 'Matrix(1, 0, [])'],
+  ['[1]', 'Matrix([[1]])'],
+  ['[1,2]', 'Matrix([[1, 2]])'],
+])('preserves the row shape of %s in calculator code', (source, expression) => {
+  const result = compileCellsForCalc(cells(source));
+  expect(result.cells[0].statements[0]?.code).toContain(expression);
+});
+
+it('retains row matrix, grid matrix and set kinds after tuple unpacking', () => {
   const result = compileCellsForCalc(cells(
     '(u,v)=([1,2,3],[4,5,6])', String.raw`u\bullet v`,
     `(A,B)=(${matrix},${matrix})`, String.raw`\det B`,
     String.raw`(P,Q)=(\{1,2\},\{3,4\})`, String.raw`P\bullet Q`,
   ));
-  expect(result.cells[0].statements[0].code).toBe('u, v = [[1, 2, 3], [4, 5, 6]]');
-  expect(result.cells[1].statements[0].code).toContain('Matrix(u).dot(Matrix(v))');
+  expect(result.cells[0].statements[0].code).toBe('u, v = [Matrix([[1, 2, 3]]), Matrix([[4, 5, 6]])]');
+  expect(result.cells[1].statements[0].code).toContain('u.dot(v)');
   expect(result.cells[3].statements[0].code).toContain('Determinant(B)');
   expect(result.cells[5].statements[0].code).toContain('P * Q');
 });
@@ -41,17 +50,17 @@ it('lets an explicit scalar binding override the identity shorthand', () => {
 });
 
 it.each([
-  ['u+v', 'Matrix(u) + Matrix(v)'],
-  ['u-v', 'Matrix(u) - Matrix(v)'],
-  ['-u', '-Matrix(u)'],
-  ['[1,2,3]+[4,5,6]', 'Matrix([1, 2, 3]) + Matrix([4, 5, 6])'],
-  [String.raw`(u+v)\bullet[1,1,1]`, '(Matrix(u) + Matrix(v)).dot(Matrix([1, 1, 1]))'],
+  ['u+v', 'u + v'],
+  ['u-v', 'u - v'],
+  ['-u', '-u'],
+  ['[1,2,3]+[4,5,6]', 'Matrix([[1, 2, 3]]) + Matrix([[4, 5, 6]])'],
+  [String.raw`(u+v)\bullet[1,1,1]`, '(u + v).dot(Matrix([[1, 1, 1]]))'],
 ])('lowers %s as vector arithmetic', (source, code) => {
   const result = compileCellsForCalc(cells('u=[1,2,3]', 'v=[4,5,6]', source));
   expect(result.cells[2].statements[0]?.code).toContain(code);
 });
 
-it('converts raw list vectors for norm and keeps abstract norms and traces symbolic', () => {
+it('uses row matrices for norm and keeps abstract norms and traces symbolic', () => {
   const result = compileCellsForCalc(cells(
     String.raw`let A\in\mathbb{R}^{2\times2}`, String.raw`\left\|A\right\|`,
     String.raw`\mathrm{tr}(A)`, String.raw`\left\|[1,2,3]\right\|`,
@@ -59,8 +68,8 @@ it('converts raw list vectors for norm and keeps abstract norms and traces symbo
   ));
   expect(result.cells[1].statements[0]?.code).toContain('sqrt(Trace(Adjoint(A) * A))');
   expect(result.cells[2].statements[0]?.code).toContain('Trace(A)');
-  expect(result.cells[3].statements[0]?.code).toContain('(Matrix([1, 2, 3])).norm()');
-  expect(result.cells[4].statements[0]?.code).toContain('return Matrix([t, t**2, t**3])');
+  expect(result.cells[3].statements[0]?.code).toContain('(Matrix([[1, 2, 3]])).norm()');
+  expect(result.cells[4].statements[0]?.code).toContain('return Matrix([[t, t**2, t**3]])');
   expect(result.cells[5].statements[0]?.code).toContain('(f(2)).norm()');
 });
 

@@ -1,4 +1,5 @@
 import type { Issue, MathJson } from '../ir';
+import { vectorMatrixElements } from '../ir/shapes';
 import type { StatementOut } from './types';
 import { isArr, isStr, isHead, headOf } from './nodes';
 import { isVariableName, freeNames } from './analysis';
@@ -31,16 +32,8 @@ interface PlotEmitter {
 export function plotComponents(expr: MathJson): MathJson[] | undefined {
   if (!isArr(expr)) return [expr];
   const h = headOf(expr);
-  if (h === 'Matrix' && expr.length === 2 && isHead(expr[1], 'List')) {
-    const rows = expr[1].slice(1);
-    if (
-      rows.length > 0 &&
-      rows.every((r) => isHead(r, 'List')) &&
-      (rows.length === 1 || rows.every((r) => r.length === 2))
-    )
-      return rows.flatMap((r) => r.slice(1));
-    return undefined;
-  }
+  if (h === 'Matrix' && expr.length === 2 && isHead(expr[1], 'List'))
+    return vectorMatrixElements(expr);
   if (h === 'List' || h === 'Tuple' || h === 'Sequence')
     return expr.slice(1);
   return [expr];

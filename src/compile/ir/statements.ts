@@ -9,7 +9,9 @@ import {
   isSpacing,
   isString,
   isSymbolString,
+  piecewiseBranches,
   unquote,
+  vectorMatrixElements,
 } from './shapes';
 import type { MathJson } from './types';
 
@@ -72,6 +74,53 @@ export const splitPlotMark = (n: MathJson): MathJson | undefined => {
   return [head(n), left, ...n.slice(2)] as MathJson;
 };
 
+// Distribute vector-valued cases over their coordinates so both plot
+// engines receive the same list of scalar functions. A parenthesized
+// pair in a plotted branch is a coordinate pair, regardless of the
+// worksheet's interval setting.
+export function preparePlotExpression(
+  node: MathJson,
+  invalidShape: () => void,
+): MathJson {
+  if (!isArray(node)) return node;
+  const h = head(node);
+  if (h === 'Function')
+    return ['Function', preparePlotExpression(node[1], invalidShape), ...node.slice(2)];
+  if (h !== 'Which' && h !== 'Piecewise') return node;
+
+  const branches = piecewiseBranches(h, node.slice(1));
+  const values = branches.map(({ value }) => preparePlotExpression(value, invalidShape));
+  const error = values.find((value) => head(value) === 'Error');
+  if (error !== undefined) return error;
+  const components = values.map((branch) => {
+    if (isArray(branch)) {
+      const branchHead = head(branch);
+      if (branchHead === 'Matrix') return vectorMatrixElements(branch) ?? [];
+      if (branchHead === 'List' || branchHead === 'Tuple' || branchHead === 'Sequence')
+        return branch.slice(1);
+      if (branchHead === 'Interval' && branch.length === 3) {
+        const [lo, hi] = branch.slice(1);
+        if (isArray(lo) && head(lo) === 'Open' && isArray(hi) && head(hi) === 'Open')
+          return [lo[1], hi[1]];
+      }
+    }
+    return undefined;
+  });
+  if (components.every((part) => part === undefined)) return node;
+  const width = components[0]?.length ?? 0;
+  if (width === 0 || components.some((part) => part?.length !== width)) {
+    invalidShape();
+    return ['Error', "'plot-piecewise-shape'"];
+  }
+  const coordinates: MathJson[] = Array.from({ length: width }, (_, i) =>
+    ['Which', ...branches.flatMap(({ condition }, j) => [
+      condition === 'otherwise' || condition === 'else' ? 'True' : condition,
+      components[j]![i],
+    ])],
+  );
+  return ['Matrix', ['List', ['List', ...coordinates]]];
+}
+
 // Statement `\text{def} f(x)…`: the marker lands as the first factor of
 // an InvisibleOperator chain (also inside an Equal lhs). Returns the
 // signature when what's left is a name (+args); a bare `\text{def} f`
@@ -126,16 +175,13 @@ export function chainLinear(node: MathJson[]): { ops: string[]; args: MathJson[]
 // The marker word is stripped in parseCellLatex; the rest of the
 // statement parses normally and arrives wrapped as
 // ['SolveMark', kind, node]. This pass splits the item list (comma
-// lists, a {set}, a \begin{cases} Interval of equations, or a single
+// lists, a {set}, a \begin{cases} list of equations, or a single
 // node) into equations, dependent-variable specs (`y`, `y(x)`,
 // `u(x,t)`), and initial conditions (`y(0)=1`, `y'(0)=0`), then
 // rewrites prime and subscript derivative notation on the names that
 // turned out to be dependent variables so the equation nodes codegen
 // sees are all D/Derivative-shaped.
 
-// A solve statement's item list — every spelling of "these equations":
-// comma-separated, a {set}, a \begin{cases} block (a 2-row cases lands
-// as Interval via bracketIntervals), or the one bare node.
 export function underVarDomain(under: MathJson): { v: MathJson; domain?: MathJson } {
   if (!isArray(under)) return { v: under };
   const uh = head(under);

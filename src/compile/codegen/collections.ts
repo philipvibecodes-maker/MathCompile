@@ -1,4 +1,5 @@
 import type { MathJson } from '../ir';
+import { piecewiseBranches } from '../ir/shapes';
 import { freeNames } from './analysis';
 import type { Emission, ExpressionEmitter } from './expression-types';
 import { BOOLISH_HEADS } from './heads';
@@ -228,8 +229,7 @@ export function emitCollection(
         ];
       }
       case 'Interval': {
-        // (a,b] / [a,b) — CE marks open ends with Open(x). A fully
-        // closed [a,b] parses as List, not Interval.
+        // CE marks open endpoints with Open(x).
         const [a0, a1] = args;
         const lo = emitter.emit(isHead(a0, 'Open') ? a0[1] : a0);
         const hi = emitter.emit(isHead(a1, 'Open') ? a1[1] : a1);
@@ -392,22 +392,11 @@ export function emitCollection(
         return [`${emitter.sp}Not(${emitter.emit(args[0])})`, PREC_ATOM];
       case 'Which':
       case 'Piecewise': {
-        const pieces: string[] = [];
-        const branch = (value: MathJson, condition: MathJson = 'True') => {
+        const pieces = piecewiseBranches(h, args).map(({ condition, value }) => {
           const cond = condition === 'otherwise' || condition === 'else'
             ? 'True' : emitter.emit(condition);
-          pieces.push(`(lambda: ${cond}, lambda: ${emitter.emit(value)})`);
-        };
-        if (h === 'Which') {
-          // CE uses (condition, expression) pairs with an optional else value.
-          for (let i = 0; i + 1 < args.length; i += 2) branch(args[i + 1], args[i]);
-          if (args.length % 2 === 1) branch(args[args.length - 1]);
-        } else {
-          for (const piece of args) {
-            if (isHead(piece, 'List') && piece.length === 3) branch(piece[1], piece[2]);
-            else branch(piece);
-          }
-        }
+          return `(lambda: ${cond}, lambda: ${emitter.emit(value)})`;
+        });
         emitter.scope.needsPiecewise = true;
         return [`_mc_piecewise([${pieces.join(', ')}])`, PREC_ATOM];
       }
