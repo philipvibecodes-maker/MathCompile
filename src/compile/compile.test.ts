@@ -3082,3 +3082,80 @@ describe('prototype-property identifiers (CG-39)', () => {
     expect(call.prelude.at(-1)).toContain(`sp.Function("${name}")`);
   });
 });
+
+describe('unsupported calculus and comparison operations', () => {
+  it.each([
+    '\\D^3(x^3+y^3)',
+    '\\D^2(x^2,y^2,z^2)',
+    '\\D^2([x^2,y^2,z^2])',
+    '\\D^{1000000}(xy)',
+  ])('rejects a total derivative that requires a higher-rank tensor (%s)', (latex) => {
+    const cell = { json: parseCellLatex(latex) };
+    expect(compileCellForCalc(cell).statements).toEqual([
+      expect.objectContaining({ code: '', error: expect.stringContaining('higher-rank tensor') }),
+    ]);
+    const output = compileWorksheet([cell], 'python');
+    expect(output.ok).toBe(false);
+    expect(output.cellIssues[0]).toContainEqual(
+      expect.objectContaining({ severity: 'error', message: expect.stringContaining('higher-rank tensor') }),
+    );
+    expect(output.program).not.toContain('.jacobian');
+  });
+
+  it.each([
+    ['\\D^2(xy)', 'Matrix([x * y]).jacobian([x, y]).jacobian([x, y])'],
+    ['\\D^3(x^3)', 'diff(x**3, x, 3)'],
+    ['\\D(x^2,y^2,z^2)', 'Matrix([[x**2, y**2, z**2]]).jacobian([x, y, z])'],
+  ])('keeps supported total derivatives working (%s)', (latex, code) => {
+    expect(compileCellForCalc({ json: parseCellLatex(latex) }).statements[0].code)
+      .toContain(code);
+  });
+
+  it.each([
+    '2\\nless1\\nless2',
+    '2\\ngtr1\\ngtr2',
+    '1\\nless2<3',
+    '1<2\\nless3',
+  ])('rejects a chain containing a negated inequality (%s)', (latex) => {
+    const cell = { json: parseCellLatex(latex) };
+    expect(compileCellForCalc(cell).statements).toEqual([
+      expect.objectContaining({ code: '', error: expect.stringContaining('Join separate comparisons with \\land') }),
+    ]);
+    const output = compileWorksheet([cell], 'python');
+    expect(output.ok).toBe(false);
+    expect(output.program).not.toContain('Not(');
+  });
+
+  it('accepts an explicit conjunction of individual negated inequalities', () => {
+    const json = parseCellLatex('(2\\nless1)\\land(1\\nless2)');
+    expect(compileCellForCalc({ json }).statements[0].code)
+      .toContain('And(Not(Lt(2, 1)), Not(Lt(1, 2)))');
+  });
+
+  it('reports exhausted integration constants on the affected lines only', () => {
+    const capitals = Array.from('CDEFGHIJKLMNOPQRSTUVWXYZ').join('+');
+    const json = parseCellLatex(`\\displaylines{${capitals}\\\\ \\int(\\int0dx)dx\\\\ \\int xdx\\\\ 2+2}`);
+    const { statements } = compileCellForCalc({ json });
+    const error = 'no unused letters C through Z remain for constants of integration';
+    expect(statements).toHaveLength(4);
+    expect(statements[1]).toMatchObject({ code: '', error, line: 1 });
+    expect(statements[2]).toMatchObject({ code: '', error, line: 2 });
+    expect(statements[3].code).toContain('2 + 2');
+    const output = compileWorksheet([{ json }], 'python');
+    expect(output.ok).toBe(false);
+    expect(output.program).not.toContain('integrate(');
+  });
+
+  it('leaves letters available after a rejected integral and accepts the last free letter', () => {
+    const deep = (count: number) => '\\int('.repeat(count) + '0' + ')dx'.repeat(count);
+    const json = parseCellLatex(`\\displaylines{${deep(25)}\\\\ ${deep(24)}}`);
+    const { statements } = compileCellForCalc({ json });
+    expect(statements[0]).toMatchObject({
+      code: '',
+      error: expect.stringContaining('no unused letters C through Z'),
+    });
+    expect(statements[1].error).toBeUndefined();
+    expect(statements[1].code.match(/Symbol\("[C-Z]"\)/g)).toHaveLength(24);
+    expect(statements[1].code).toContain('Symbol("Z")');
+  });
+});

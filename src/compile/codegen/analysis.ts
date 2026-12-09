@@ -81,10 +81,8 @@ export function allNames(node: MathJson, acc: Set<string>): void {
 
 // The next constant-of-integration letter: first capital not in `used`
 // (C, else D, E, …). `used` is mutated — the returned letter is claimed.
-// Exhausted alphabet falls back to reusing C — nothing else is left to
-// give. Shared with the interim engine so both pick the same letter
-// for the same cell.
-export function firstFreeCapital(used: Set<string>): string {
+// Shared with the interim engine so both pick the same letter.
+export function firstFreeCapital(used: Set<string>): string | undefined {
   for (let code = 'C'.charCodeAt(0); code <= 'Z'.charCodeAt(0); code++) {
     const name = String.fromCharCode(code);
     if (!used.has(name)) {
@@ -92,5 +90,5 @@ export function firstFreeCapital(used: Set<string>): string {
       return name;
     }
   }
-  return 'C';
+  return undefined;
 }

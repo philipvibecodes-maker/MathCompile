@@ -16,8 +16,6 @@ import { isMqKeyTarget, type MathFieldElement } from './math-field';
 // Type to filter, arrows move within the grid, Enter/click inserts the
 // command at the caret, Esc (or clicking away) closes and refocuses the
 // field. Nothing pops up while typing — the picker is explicit only.
-const COLS = 6;
-
 export function attachSymbolPicker(field: MathFieldElement) {
   const wrap = document.createElement('div');
   wrap.className = 'mc-pick';
@@ -55,6 +53,7 @@ export function attachSymbolPicker(field: MathFieldElement) {
       const name = document.createElement('span');
       name.className = 'mc-pick-name';
       name.textContent = item.name;
+      el.title = item.name;
       el.append(prev, name);
       el.addEventListener('mousedown', (e) => {
         // Keep the search input focused until accept runs.
@@ -85,6 +84,8 @@ export function attachSymbolPicker(field: MathFieldElement) {
     const anchor =
       cursor?.getBoundingClientRect() ?? field.getBoundingClientRect();
     const fr = field.getBoundingClientRect();
+    const viewportRight = document.documentElement.clientWidth;
+    wrap.style.maxWidth = `${viewportRight - 16}px`;
     wrap.hidden = false;
     input.value = '';
     sel = 0;
@@ -94,10 +95,10 @@ export function attachSymbolPicker(field: MathFieldElement) {
     const fitsBelow = window.innerHeight - anchor.bottom >= height + 4;
     const top = !fitsBelow && fitsAbove ? anchor.top - height - 4 : anchor.bottom + 4;
     wrap.style.top = `${top - fr.top}px`;
-    wrap.style.left = `${Math.max(
-      0,
-      Math.min(anchor.left - fr.left, fr.width - wrap.offsetWidth - 4),
-    )}px`;
+    const panelWidth = wrap.offsetWidth;
+    const left = Math.max(fr.left, Math.min(anchor.left, fr.right - panelWidth - 4));
+    const visibleLeft = Math.max(8, Math.min(left, viewportRight - panelWidth - 8));
+    wrap.style.left = `${visibleLeft - fr.left}px`;
     input.focus({ preventScroll: true });
   };
 
@@ -140,8 +141,10 @@ export function attachSymbolPicker(field: MathFieldElement) {
   };
 
   const onInputKeydown = (e: KeyboardEvent) => {
-    if (e.key === 'ArrowDown') move(COLS);
-    else if (e.key === 'ArrowUp') move(-COLS);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+      move(e.key === 'ArrowDown' ? columns : -columns);
+    }
     else if (e.key === 'ArrowRight') move(1);
     else if (e.key === 'ArrowLeft') move(-1);
     else if (e.key === 'Enter') {
