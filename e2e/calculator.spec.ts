@@ -144,6 +144,34 @@ test('calculator evaluates each statement row of a multi-line cell', async () =>
   await expect(rows.nth(1)).toContainText('5');
 });
 
+test('right-hand answers follow each expression and use its result operator', async () => {
+  test.setTimeout(120_000);
+  await setTarget('calculator');
+  await cell(0).evaluate((el) => {
+    (el as { value: string }).value = '1+1';
+  });
+  await page.locator('.add-expr').click();
+  await cell(1).evaluate((el) => {
+    (el as { value: string }).value = String.raw`\text{solve} x^2-15x+56=0`;
+  });
+
+  const operators = page.locator('.calc-operator');
+  await expect(operators).toHaveText(['=', '⇒'], { timeout: 90_000 });
+  const positions = await page.locator('.calc-result').evaluateAll((results) =>
+    results.map((result) => {
+      const input = result.closest('.expr-row')!.querySelector('math-field')!;
+      const resultBox = result.getBoundingClientRect();
+      const inputBox = input.getBoundingClientRect();
+      return { left: resultBox.left, gap: resultBox.left - inputBox.right };
+    }),
+  );
+  for (const { gap } of positions) {
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThanOrEqual(12);
+  }
+  expect(positions[1].left).toBeGreaterThan(positions[0].left + 20);
+});
+
 // Cells evaluate sequentially in worksheet order: a name bound by a
 // cell is in scope for every cell below it. Cell 2's `def g` makes `g`
 // callable in cell 3, and editing the def re-evaluates the dependents.

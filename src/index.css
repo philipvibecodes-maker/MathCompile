@@ -208,8 +208,8 @@ body {
   color: var(--accent-text);
 }
 
-/* The stacked cell: input field on top, its output beneath — one
-   notebook-style cell per row. */
+/* Worksheet row body. Export targets lay out the input directly in
+   the surrounding row so they can share the output column width. */
 .cell-stack {
   flex: 1;
   min-width: 0;
@@ -217,10 +217,6 @@ body {
   flex-direction: column;
 }
 
-/* Latex and python keep the two-column layout (input | divider |
-   framed output); only the calculator stacks output beneath its input.
-   .cell-stack goes display:contents so its input joins the row's flex
-   directly, and the column-width rules below take over. */
 .cell-stack.flat {
   display: contents;
 }
@@ -782,20 +778,13 @@ body {
   white-space: nowrap;
 }
 
-/* Output stacked under its input cell — unframed like a notebook
-   output; the field above is what carries the cell's border. */
+/* Shared output container for the calculator and export targets. */
 .cell-output {
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 4px 6px 8px;
   min-width: 0;
-}
-
-/* A cell with nothing to show (no rows, no pending eval, no code)
-   keeps zero footprint — stacked cells shouldn't get empty strips. */
-.calc-output.empty {
-  padding: 0;
 }
 
 .cell-latex {
@@ -1258,6 +1247,60 @@ body {
   cursor: default;
 }
 
+/* Each calculator input sets its own width, so short expressions read
+   straight into their results. Long inputs leave room for the output. */
+.cell-stack.calc-side {
+  display: grid;
+  grid-template-columns: fit-content(56%) minmax(0, 1fr);
+  align-items: start;
+  column-gap: 8px;
+}
+
+.calc-side .cell-input:has(math-field.empty, .py-field.empty) {
+  grid-column: 1 / -1;
+}
+
+/* Let highlighted source size the Python editor while the textarea
+   stays over it for editing and selection. */
+.calc-side .py-highlight {
+  position: relative;
+}
+
+.calc-side .py-input {
+  position: absolute;
+  inset: 0;
+}
+
+.calc-side .calc-output {
+  padding: 10px 6px 4px 0;
+}
+
+.calc-side .calc-output.empty {
+  display: none;
+}
+
+.calc-side .plot-view {
+  margin-inline: 0;
+}
+
+.calc-operator {
+  flex: none;
+  color: var(--accent-text);
+  font-size: 1.15em;
+  line-height: 1;
+}
+
+@media (max-width: 520px) {
+  .cell-stack.calc-side {
+    grid-template-columns: fit-content(52%) minmax(0, 1fr);
+    column-gap: 5px;
+  }
+
+  .calc-side .calc-output:has(.plot-view, .calc-code) {
+    grid-column: 1 / -1;
+  }
+}
+
 /* Calculator output (target = calculator): one SymPy result per cell row. */
 .calc-output {
   --calc-line-min-height: 24px;
@@ -1590,13 +1633,9 @@ body {
   color: var(--faint);
 }
 
-/* Per-cell opt-in to reveal the generating-code block — a small
-   control pinned to the output cell's top-right corner. */
+/* Per-cell control below the result to reveal the generating code. */
 .calc-code-toggle {
-  position: absolute;
-  top: 3px;
-  right: 8px;
-  z-index: 5;
+  align-self: flex-start;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -1618,7 +1657,8 @@ body {
 }
 
 .calc-code-toggle .info-tip {
-  right: 0;
+  left: 0;
+  right: auto;
   white-space: normal;
 }
 

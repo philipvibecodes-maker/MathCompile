@@ -610,6 +610,7 @@
             >
             <div
               class="cell-stack"
+              class:calc-side={appStore.target === 'calculator' && cell.kind !== 'markdown'}
               class:flat={appStore.target !== 'calculator'}
             >
               <div

@@ -18,11 +18,13 @@ import {
   type MathJson,
   type NormalizeOptions,
 } from '../compile/ir';
+import { isLiteralArithmetic } from '../compile/ir/arithmetic';
 import { arcTrigNames } from './result-latex';
 import type { PlotData } from '../plot/types';
 
 export interface CalcRowOk {
   ok: true;
+  literalArithmetic?: true;
   latex?: string;
   text?: string;
   stdout?: string;
@@ -214,7 +216,12 @@ export function evaluate(
         const { code } = shownPrograms(prog, rowCode);
         const merged = [
           ...r
-            .map((row, i) => ({ row, line: last.statementLines[i] }))
+            .map((row, i) => ({
+              row: row.ok && last.statements[i]?.literalArithmetic
+                ? { ...row, literalArithmetic: true as const }
+                : row,
+              line: last.statementLines[i],
+            }))
             // Exec-only statements (defs) leave marker rows behind.
             .filter(({ row }) => !(row.ok && row.silent)),
           ...issueRows.map((row) => ({ row, line: row.line })),
@@ -1016,7 +1023,10 @@ export async function interimEvaluate(
           // SymPy lands.
           if (isArr(s) && headOf(s) === 'Plot' && (s.length === 2 || s.length === 3))
             return interimPlotRow(s[1], engine, priorDeclared, s[2]);
-          return evalStatement(s, engine, nextConst);
+          const row = evalStatement(s, engine, nextConst);
+          return row?.ok && isLiteralArithmetic(s)
+            ? { ...row, literalArithmetic: true }
+            : row;
         } catch {
           // A statement CE can't read shouldn't sink the other rows.
           return null;

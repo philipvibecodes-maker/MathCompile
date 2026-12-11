@@ -65,8 +65,8 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
   it('emits per-statement rows for multi-line cells', () => {
     const prog = calc('1+1\\\\ 2+3');
     expect(prog.statements).toEqual([
-      { code: F('1 + 1') },
-      { code: F('2 + 3') },
+      { code: F('1 + 1'), literalArithmetic: true },
+      { code: F('2 + 3'), literalArithmetic: true },
     ]);
   });
 
@@ -1344,7 +1344,9 @@ describe('function applied to a set emits its image', () => {
 
 describe('interimEvaluate (Compute Engine fallback while SymPy boots)', () => {
   it('evaluates arithmetic to its latex form', async () => {
-    expect(await interimEvaluate('2+2')).toEqual([{ ok: true, latex: '4' }]);
+    expect(await interimEvaluate('2+2')).toEqual([
+      { ok: true, latex: '4', literalArithmetic: true },
+    ]);
   });
 
   it('renders a symbolic expression as tex', async () => {
@@ -1462,8 +1464,8 @@ describe('interimEvaluate (Compute Engine fallback while SymPy boots)', () => {
   it('keeps the one-row-per-statement shape of the real engine', async () => {
     const rows = await interimEvaluate('1+1\\\\ 2+3');
     expect(rows).toEqual([
-      { ok: true, latex: '2' },
-      { ok: true, latex: '5' },
+      { ok: true, latex: '2', literalArithmetic: true },
+      { ok: true, latex: '5', literalArithmetic: true },
     ]);
   });
 
@@ -1479,7 +1481,7 @@ describe('interimEvaluate (Compute Engine fallback while SymPy boots)', () => {
     // it must still get interim results.
     const rows = await interimEvaluate('1+1\\\\ x+1');
     expect(rows).toEqual([
-      { ok: true, latex: '2' },
+      { ok: true, latex: '2', literalArithmetic: true },
       { ok: true, latex: 'x+1' },
     ]);
   });
@@ -1594,9 +1596,9 @@ describe('interimEvaluate (Compute Engine fallback while SymPy boots)', () => {
 
   it('groups power bases — (2^3)^2 is 64, -2^2 squares the group', async () => {
     expect((await interimEvaluate('\\left(2^3\\right)^2'))[0])
-      .toEqual({ ok: true, latex: '64' });
+      .toEqual({ ok: true, latex: '64', literalArithmetic: true });
     expect((await interimEvaluate('\\left(-2\\right)^{2}'))[0])
-      .toEqual({ ok: true, latex: '4' });
+      .toEqual({ ok: true, latex: '4', literalArithmetic: true });
   });
 
   it('evaluates \\log like codegen — base 10', async () => {

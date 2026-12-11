@@ -1,4 +1,5 @@
 import type { Issue, MathJson } from '../ir';
+import { isLiteralArithmetic } from '../ir/arithmetic';
 import { CE_DISPLAY_NAMES } from '../notation';
 import { Emitter } from './emitter';
 import { UNPARSEABLE_MSG } from './heads';
@@ -321,6 +322,7 @@ export function compileCellInScope(
         out,
         dummyDefs,
         line,
+        literalArithmetic: isLiteralArithmetic(stmt),
         membershipTest: isHead(stmt, 'Element') || isHead(stmt, 'NotElement'),
         error:
           errs
@@ -336,7 +338,7 @@ export function compileCellInScope(
       statementLines.push(line);
       return true;
     })
-    .map(({ out, dummyDefs, error, line, membershipTest }) => ({
+    .map(({ out, dummyDefs, error, line, membershipTest, literalArithmetic }) => ({
       // The worker evals each statement as written, so the result
       // pipeline (doit -> simplify -> decreasing-degree order) is
       // emitted INTO the program — the generating-code block then shows exactly
@@ -359,6 +361,7 @@ export function compileCellInScope(
       ].join('\n'),
       ...(out.silent || out.declaration ? { silent: true } : {}),
       ...(out.declaration ? { declaration: true } : {}),
+      ...(literalArithmetic ? { literalArithmetic: true as const } : {}),
       ...(membershipTest ? { membershipTest: true as const } : {}),
       ...(error !== undefined ? { error } : {}),
       // Line anchors only matter where an error points back at input.

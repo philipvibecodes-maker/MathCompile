@@ -234,36 +234,6 @@
     failed === '' &&
     cellCode === ''}
 >
-  {#if cellCode !== ''}
-    <div class="calc-code-toggle">
-      <label>
-        <input type="checkbox" bind:checked={showCode} />
-        Show generating code
-      </label>
-      <button
-        type="button"
-        class="info-icon"
-        aria-label="About the generating code"
-      >
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          aria-hidden="true"
-        >
-          <circle cx="12" cy="12" r="9" />
-          <line x1="12" y1="11" x2="12" y2="16.5" />
-          <circle cx="12" cy="7.5" r="0.75" fill="currentColor" />
-        </svg>
-        <span class="info-tip" role="tooltip" aria-hidden="true">
-          The Python program MathCompile generated and ran through SymPy
-          to produce this cell's results.
-        </span>
-      </button>
-    </div>
-  {/if}
   {#if failed !== ''}
     <div class="issue-line issue-error">
       <span class="parse-error-icon">!</span>
@@ -284,6 +254,9 @@
               <PlotView plot={row.plot} />
             {:else}
               <div class="calc-result">
+                {#if cell.kind === 'math'}
+                  <span class="calc-operator">{row.literalArithmetic ? '=' : '⇒'}</span>
+                {/if}
                 {#if row.latex !== undefined && row.latex !== ''}
                   <span class="calc-math" use:staticMath={row.latex ?? ''}
                   ></span>
@@ -301,6 +274,9 @@
                 ? 'error'
                 : 'note'}"
             >
+              {#if cell.kind === 'math' && !row.stdout}
+                <span class="calc-operator">⇒</span>
+              {/if}
               {#if (row.severity ?? 'error') === 'error'}
                 <span class="parse-error-icon">!</span>
               {:else}
@@ -323,6 +299,36 @@
           >estimate · SymPy still loading</span
         >
       {/if}
+      </div>
+    {/if}
+    {#if cellCode !== ''}
+      <div class="calc-code-toggle">
+        <label>
+          <input type="checkbox" bind:checked={showCode} />
+          Show generating code
+        </label>
+        <button
+          type="button"
+          class="info-icon"
+          aria-label="About the generating code"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="9" />
+            <line x1="12" y1="11" x2="12" y2="16.5" />
+            <circle cx="12" cy="7.5" r="0.75" fill="currentColor" />
+          </svg>
+          <span class="info-tip" role="tooltip" aria-hidden="true">
+            The Python program MathCompile generated and ran through SymPy
+            to produce this cell's results.
+          </span>
+        </button>
       </div>
     {/if}
     {#if showCode && cellCode !== ''}

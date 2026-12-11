@@ -162,7 +162,7 @@ test('smart mode checkbox drives the math-field autoCommands option', async () =
   expect(await smartModeOn(page)).toBe(true);
 });
 
-test('calculator output stacks beneath its input; latex and python keep two columns', async () => {
+test('calculator output follows its input; latex and python keep resizable columns', async () => {
   test.setTimeout(120_000); // cold engine boot on this page
   await cell(page, 0).click();
   await cell(page, 0).pressSequentially('x+1', { delay: 40 });
@@ -185,8 +185,7 @@ test('calculator output stacks beneath its input; latex and python keep two colu
     await expect(page.locator('.col-resize').first()).toBeVisible();
   }
 
-  // The calculator's rows stack directly beneath the input cell at the
-  // same left edge — the notebook layout.
+  // The calculator answer starts beside the expression with a compact gap.
   await setTarget(page, 'calculator');
   await expect(
     page.locator('.calc-row .calc-math').first(),
@@ -200,9 +199,10 @@ test('calculator output stacks beneath its input; latex and python keep two colu
     .first()
     .boundingBox();
   expect(input && output).toBeTruthy();
-  expect(output!.y).toBeGreaterThanOrEqual(input!.y + input!.height - 1);
-  expect(Math.abs(output!.x - input!.x)).toBeLessThanOrEqual(1);
-  expect(Math.abs(output!.width - input!.width)).toBeLessThanOrEqual(2);
+  expect(Math.abs(output!.y - input!.y)).toBeLessThanOrEqual(1);
+  const gap = output!.x - input!.x - input!.width;
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThanOrEqual(12);
   await expect(page.locator('.col-resize')).toHaveCount(0);
 });
 
