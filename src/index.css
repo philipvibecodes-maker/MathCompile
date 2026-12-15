@@ -1253,7 +1253,7 @@ body {
   display: grid;
   grid-template-columns: fit-content(56%) minmax(0, 1fr);
   align-items: start;
-  column-gap: 4px;
+  column-gap: 24px;
   background: var(--panel-bg);
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -1333,7 +1333,8 @@ body {
 
 @media (max-width: 520px) {
   .cell-stack.calc-side {
-    grid-template-columns: fit-content(52%) minmax(0, 1fr);
+    grid-template-columns: fit-content(46%) minmax(0, 1fr);
+    column-gap: 14px;
   }
 
   .calc-side .calc-output:has(.plot-view, .calc-code) {
@@ -1366,8 +1367,8 @@ body {
 
 .calc-row {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: baseline;
+  gap: 16px;
 }
 
 /* Reserve the same space for a short result, an error, or an evaluation
@@ -1396,12 +1397,6 @@ body {
   font-size: 13px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-.calc-row.updating {
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
 }
 
 .calc-stale {

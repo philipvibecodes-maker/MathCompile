@@ -157,17 +157,22 @@ test('right-hand answers follow each expression and use its result operator', as
 
   const operators = page.locator('.calc-operator');
   await expect(operators).toHaveText(['=', '⇒'], { timeout: 90_000 });
-  const positions = await page.locator('.calc-result').evaluateAll((results) =>
-    results.map((result) => {
-      const input = result.closest('.expr-row')!.querySelector('math-field')!;
-      const resultBox = result.getBoundingClientRect();
-      const inputBox = input.getBoundingClientRect();
-      return { left: resultBox.left, gap: resultBox.left - inputBox.right };
+  const positions = await page.locator('.calc-row-content').evaluateAll((answers) =>
+    answers.map((answer) => {
+      const input = answer.closest('.expr-row')!.querySelector('math-field')!;
+      const operator = answer.parentElement!.querySelector('.calc-operator')!;
+      const answerBox = answer.getBoundingClientRect();
+      const operatorBox = operator.getBoundingClientRect();
+      return {
+        left: answerBox.left,
+        beforeOperator: operatorBox.left - input.getBoundingClientRect().right,
+        afterOperator: answerBox.left - operatorBox.right,
+      };
     }),
   );
-  for (const { gap } of positions) {
-    expect(gap).toBeGreaterThanOrEqual(0);
-    expect(gap).toBeLessThanOrEqual(12);
+  for (const { beforeOperator, afterOperator } of positions) {
+    expect(beforeOperator).toBeGreaterThanOrEqual(20);
+    expect(afterOperator).toBeGreaterThanOrEqual(12);
   }
   expect(positions[1].left).toBeGreaterThan(positions[0].left + 20);
 });

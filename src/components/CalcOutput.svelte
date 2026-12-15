@@ -244,7 +244,10 @@
     {#if rows.length > 0}
       <div class="calc-rows" class:pending={pending}>
       {#each rows as row, i (i)}
-        <div class="calc-row" class:updating={i === 0 && pending && !interim}>
+        <div class="calc-row">
+          {#if cell.kind === 'math' && !row.stdout && (!row.ok || row.plot === undefined)}
+            <span class="calc-operator">{row.ok && row.literalArithmetic ? '=' : '⇒'}</span>
+          {/if}
           <div class="calc-row-content">
           {#if row.stdout}
             <pre class="calc-stdout">{row.stdout}</pre>
@@ -254,9 +257,6 @@
               <PlotView plot={row.plot} />
             {:else}
               <div class="calc-result">
-                {#if cell.kind === 'math'}
-                  <span class="calc-operator">{row.literalArithmetic ? '=' : '⇒'}</span>
-                {/if}
                 {#if row.latex !== undefined && row.latex !== ''}
                   <span class="calc-math" use:staticMath={row.latex ?? ''}
                   ></span>
@@ -274,9 +274,6 @@
                 ? 'error'
                 : 'note'}"
             >
-              {#if cell.kind === 'math' && !row.stdout}
-                <span class="calc-operator">⇒</span>
-              {/if}
               {#if (row.severity ?? 'error') === 'error'}
                 <span class="parse-error-icon">!</span>
               {:else}

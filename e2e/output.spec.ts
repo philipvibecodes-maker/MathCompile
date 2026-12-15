@@ -185,7 +185,7 @@ test('calculator output follows its input; latex and python keep resizable colum
     await expect(page.locator('.col-resize').first()).toBeVisible();
   }
 
-  // The calculator answer starts beside the expression with a compact gap.
+  // The calculator answer starts beside the expression with space for the operator.
   await setTarget(page, 'calculator');
   await expect(
     page.locator('.calc-row .calc-math').first(),
@@ -201,8 +201,7 @@ test('calculator output follows its input; latex and python keep resizable colum
   expect(input && output).toBeTruthy();
   expect(Math.abs(output!.y - input!.y)).toBeLessThanOrEqual(1);
   const gap = output!.x - input!.x - input!.width;
-  expect(gap).toBeGreaterThanOrEqual(0);
-  expect(gap).toBeLessThanOrEqual(12);
+  expect(gap).toBeGreaterThanOrEqual(20);
   await expect(page.locator('.col-resize')).toHaveCount(0);
 
   const surface = page.locator('.calc-side').first();
