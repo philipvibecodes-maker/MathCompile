@@ -195,7 +195,7 @@ test('calculator output follows its input; latex and python keep resizable colum
     .first()
     .boundingBox();
   const output = await page
-    .locator('.expr-row .calc-output')
+    .locator('.expr-row .calc-output-body')
     .first()
     .boundingBox();
   expect(input && output).toBeTruthy();

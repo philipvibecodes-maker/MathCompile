@@ -366,7 +366,9 @@ test('a short answer and an error reserve the same output height', async () => {
   const output = page.locator('.calc-output').first();
   const enter = (latex: string) =>
     mf.evaluate((el, value) => { (el as { value: string }).value = value; }, latex);
-  const height = () => output.evaluate((el) => el.getBoundingClientRect().height);
+  const height = () => output.locator('.calc-output-body').evaluate(
+    (el) => el.getBoundingClientRect().height,
+  );
 
   await enter('2+2');
   await expect(page.locator('.engine-chip')).toContainText('SymPy ready', { timeout: 90_000 });
@@ -463,7 +465,6 @@ test('show generating code toggle reveals the cell program in one block', async 
   await expect(calcRows).not.toHaveClass(/pending/);
   await expect(page.locator('.calc-code')).toHaveCount(0);
 
-  // The toggle stays in the output cell’s top-right corner.
   const output0 = page.locator('.calc-output').first();
   const toggle = output0.getByLabel('Show generating code');
   await expect(toggle).toBeVisible();
@@ -478,11 +479,27 @@ test('show generating code toggle reveals the cell program in one block', async 
   await expect(code).toContainText('_mc_display_value = clean_and_simplify(');
   await expect(code.locator('.tok-call').first()).toBeAttached();
   await expect(code.locator('.tok-str').first()).toBeAttached();
-  const answerBox = await calcRows.boundingBox();
-  const toggleBox = await toggle.boundingBox();
-  const codeBox = await code.boundingBox();
-  expect(toggleBox!.y).toBeLessThan(answerBox!.y + answerBox!.height);
-  expect(codeBox!.y).toBeGreaterThanOrEqual(answerBox!.y + answerBox!.height);
+  const layout = await code.evaluate((el) => {
+    const surface = el.closest('.calc-side')!;
+    const bounds = (selector: string) =>
+      surface.querySelector(selector)!.getBoundingClientRect();
+    const answer = bounds('.calc-row-content');
+    const toggle = bounds('.calc-code-toggle');
+    const code = el.getBoundingClientRect();
+    const row = surface.getBoundingClientRect();
+    return {
+      toggleOffset: Math.abs(toggle.left - answer.left),
+      toggleBelowAnswer: toggle.top >= answer.bottom,
+      codeBelowInputAndToggle: code.top >= Math.max(bounds('.cell-input').bottom, toggle.bottom),
+      codeLeftInset: code.left - row.left,
+      codeRightInset: row.right - code.right,
+    };
+  });
+  expect(layout.toggleOffset).toBeLessThanOrEqual(1);
+  expect(layout.toggleBelowAnswer).toBe(true);
+  expect(layout.codeBelowInputAndToggle).toBe(true);
+  expect(layout.codeLeftInset).toBeLessThanOrEqual(10);
+  expect(layout.codeRightInset).toBeLessThanOrEqual(10);
 
   // A second cell's output is unaffected — the toggle is per cell.
   await page.locator('.add-expr').click();

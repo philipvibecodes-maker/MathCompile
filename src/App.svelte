@@ -617,7 +617,7 @@
                 // behavior on the editor, results, and output controls.
                 if (
                   e.target instanceof Element &&
-                  e.target.matches('.cell-stack, .cell-input, .calc-output, .calc-rows, .calc-row')
+                  e.target.matches('.cell-stack, .cell-input, .calc-output-body, .calc-rows, .calc-row')
                 ) {
                   e.preventDefault();
                   appStore.focusCell(cell.id);
