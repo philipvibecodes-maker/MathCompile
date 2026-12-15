@@ -1253,7 +1253,30 @@ body {
   display: grid;
   grid-template-columns: fit-content(56%) minmax(0, 1fr);
   align-items: start;
-  column-gap: 8px;
+  column-gap: 4px;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: text;
+  transition: border-color 0.12s ease;
+}
+
+.expr-row:hover .calc-side {
+  border-color: var(--faint);
+}
+
+.expr-row:focus-within .calc-side {
+  border-color: var(--accent);
+}
+
+/* The shared row supplies the background and frame for both editors. */
+.expr-row .calc-side :is(math-field, .py-field) {
+  border: 0;
+  background: transparent;
+}
+
+.expr-row:focus-within .calc-side .cell-input::before {
+  content: none;
 }
 
 .calc-side .cell-input:has(math-field.empty, .py-field.empty) {
@@ -1272,11 +1295,29 @@ body {
 }
 
 .calc-side .calc-output {
-  padding: 10px 6px 4px 0;
+  padding: 7px 8px 5px 0;
 }
 
 .calc-side .calc-output.empty {
   display: none;
+}
+
+.calc-side .calc-row-content {
+  width: fit-content;
+  max-width: 100%;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel-bg));
+  cursor: auto;
+}
+
+.calc-side .calc-result {
+  min-height: var(--calc-line-min-height);
+  align-items: baseline;
+}
+
+.calc-side .calc-row-content:has(.plot-view) {
+  width: 100%;
 }
 
 .calc-side .plot-view {
@@ -1293,11 +1334,11 @@ body {
 @media (max-width: 520px) {
   .cell-stack.calc-side {
     grid-template-columns: fit-content(52%) minmax(0, 1fr);
-    column-gap: 5px;
   }
 
   .calc-side .calc-output:has(.plot-view, .calc-code) {
     grid-column: 1 / -1;
+    padding-inline: 8px;
   }
 }
 

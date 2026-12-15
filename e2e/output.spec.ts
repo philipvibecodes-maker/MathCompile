@@ -204,6 +204,22 @@ test('calculator output follows its input; latex and python keep resizable colum
   expect(gap).toBeGreaterThanOrEqual(0);
   expect(gap).toBeLessThanOrEqual(12);
   await expect(page.locator('.col-resize')).toHaveCount(0);
+
+  const surface = page.locator('.calc-side').first();
+  const styles = await surface.evaluate((el) => ({
+    fieldBorder: getComputedStyle(el.querySelector('math-field')!).borderTopWidth,
+    surfaceBackground: getComputedStyle(el).backgroundColor,
+    answerBackground: getComputedStyle(el.querySelector('.calc-row-content')!).backgroundColor,
+  }));
+  expect(styles.fieldBorder).toBe('0px');
+  expect(styles.answerBackground).not.toBe('rgba(0, 0, 0, 0)');
+  expect(styles.answerBackground).not.toBe(styles.surfaceBackground);
+
+  const bounds = (await surface.boundingBox())!;
+  await surface.click({ position: { x: bounds.width - 16, y: 12 } });
+  await expect.poll(() => cell(page, 0).evaluate(
+    (el) => el.contains(document.activeElement),
+  )).toBe(true);
 });
 
 test('latex target shows per-cell output with a copy button',

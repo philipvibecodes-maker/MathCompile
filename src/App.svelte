@@ -612,23 +612,19 @@
               class="cell-stack"
               class:calc-side={appStore.target === 'calculator' && cell.kind !== 'markdown'}
               class:flat={appStore.target !== 'calculator'}
+              onpointerdown={(e) => {
+                // Blank row space focuses the editor. Keep native pointer
+                // behavior on the editor, results, and output controls.
+                if (
+                  e.target instanceof Element &&
+                  e.target.matches('.cell-stack, .cell-input, .calc-output, .calc-rows, .calc-row')
+                ) {
+                  e.preventDefault();
+                  appStore.focusCell(cell.id);
+                }
+              }}
             >
-              <div
-                class="cell-input"
-                onpointerdown={(e) => {
-                  // The issue chips and the python textarea need native
-                  // pointer behavior: preventDefault here would kill
-                  // text selection and the copy button's click.
-                  if (
-                    !(e.target as HTMLElement).closest(
-                      'math-field, .calc-issues, .py-field, .md-editor',
-                    )
-                  ) {
-                    e.preventDefault();
-                    appStore.focusCell(cell.id);
-                  }
-                }}
-              >
+              <div class="cell-input">
                 {#if cell.kind === 'python'}
                   <PythonField {cell} />
                 {:else if cell.kind === 'markdown'}
