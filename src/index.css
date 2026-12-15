@@ -377,6 +377,10 @@ body {
   pointer-events: none;
 }
 
+.calc-side math-field.empty::after {
+  content: 'Type math — \\ for commands, Enter for a new row';
+}
+
 /* ── Python source cell ───────────────────────────────────
    A plain textarea whose text is transparent over a highlight-only
    <pre> underlay — the highlightPython tokens paint the glyphs, the
@@ -1352,7 +1356,7 @@ body {
   width: 100%;
 }
 
-.calc-side .plot-view {
+.calc-side .calc-row-content .plot-view {
   margin-inline: 0;
 }
 
@@ -1363,20 +1367,54 @@ body {
   line-height: 1;
 }
 
+/* Center the formula and answer on the same axis. Give the answer
+   the same space below its center as the editor's caret-help strip. */
+.calc-side:has(.calc-operator):not(:has(.plot-view)) {
+  --calc-below-math: 20px;
+
+  & > .cell-input,
+  & .calc-output-body {
+    align-self: center;
+  }
+
+  & math-field .mq-editable-field {
+    padding-bottom: calc(10px + var(--calc-below-math));
+  }
+
+  & .calc-output-body {
+    position: relative;
+    margin-bottom: var(--calc-below-math);
+    padding-block: 7px;
+  }
+
+  & .calc-code-toggle {
+    position: absolute;
+    top: calc(100% - 4px);
+  }
+}
+
 @media (max-width: 520px) {
   .cell-stack.calc-side {
     grid-template-columns: fit-content(46%) minmax(0, 1fr);
     column-gap: 14px;
   }
 
-  .calc-side:has(.plot-view) {
-    grid-template-rows: auto auto auto;
+  .calc-side:has(.calc-operator):not(:has(.plot-view)) {
+    --calc-below-math: 32px;
   }
+}
 
-  .calc-side:has(.plot-view) .calc-output-body {
-    grid-area: 2 / 1 / 3 / -1;
-    padding-inline: 8px;
-  }
+.calc-side:has(.plot-view) {
+  grid-template-rows: auto auto auto;
+}
+
+.calc-side:has(.plot-view) .cell-input {
+  grid-column: 1 / -1;
+}
+
+.calc-side:has(.plot-view) .calc-output-body {
+  grid-area: 2 / 1 / 3 / -1;
+  padding-inline: 8px;
 }
 
 /* Calculator output (target = calculator): one SymPy result per cell row. */
@@ -1400,7 +1438,7 @@ body {
 
 .calc-row {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--calc-operator-gap);
 }
 

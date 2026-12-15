@@ -37,6 +37,10 @@ test('plot cell renders an interim echarts figure while SymPy boots', async ({
   await expect(page.locator('.engine-chip-text')).toContainText('loading');
   await expect(page.locator('.calc-interim')).toContainText('estimate');
   await expect(page.locator('.calc-operator')).toHaveCount(0);
+  const figure = await page.locator('.plot-view').boundingBox();
+  const input = await page.locator('math-field').first().boundingBox();
+  expect(figure!.y).toBeGreaterThanOrEqual(input!.y + input!.height);
+  expect(Math.abs(figure!.x - input!.x)).toBeLessThanOrEqual(16);
 
   // SymPy lands: the interim overlay unmounts once plotly's first
   // afterplot fires, and the real figure owns the row.

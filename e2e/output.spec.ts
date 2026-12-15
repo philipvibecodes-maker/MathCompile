@@ -199,7 +199,7 @@ test('calculator output follows its input; latex and python keep resizable colum
     .first()
     .boundingBox();
   expect(input && output).toBeTruthy();
-  expect(Math.abs(output!.y - input!.y)).toBeLessThanOrEqual(1);
+  expect(output!.y).toBeLessThan(input!.y + input!.height);
   const gap = output!.x - input!.x - input!.width;
   expect(gap).toBeGreaterThanOrEqual(20);
   await expect(page.locator('.col-resize')).toHaveCount(0);

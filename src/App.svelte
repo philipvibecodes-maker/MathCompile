@@ -754,7 +754,7 @@
           <button class="add-expr" onclick={() => appStore.addCell()}>
             + Add expression
           </button>
-          <span class="add-hint">Shift+Enter</span>
+          <span class="add-hint">{appStore.target === 'calculator' ? 'Enter in math' : 'Shift+Enter'}</span>
         </div>
         <div class="add-item">
           <button class="add-markdown" onclick={() => appStore.addMarkdownCell()}>
