@@ -1256,7 +1256,7 @@ body {
 .cell-stack.calc-side {
   display: grid;
   grid-template-columns: fit-content(56%) minmax(0, 1fr);
-  grid-template-rows: auto auto;
+  grid-template-rows: auto auto auto;
   align-items: start;
   column-gap: 24px;
   background: var(--panel-bg);
@@ -1363,7 +1363,7 @@ body {
 .calc-operator {
   flex: 0 0 var(--calc-operator-width);
   color: var(--accent-text);
-  font-size: 1.15em;
+  font-size: 1.65rem;
   line-height: 1;
 }
 
@@ -1382,14 +1382,8 @@ body {
   }
 
   & .calc-output-body {
-    position: relative;
     margin-bottom: var(--calc-below-math);
     padding-block: 7px;
-  }
-
-  & .calc-code-toggle {
-    position: absolute;
-    top: calc(100% - 4px);
   }
 }
 
@@ -1405,7 +1399,7 @@ body {
 }
 
 .calc-side:has(.plot-view) {
-  grid-template-rows: auto auto auto;
+  grid-template-rows: auto auto auto auto;
 }
 
 .calc-side:has(.plot-view) .cell-input {
@@ -1420,8 +1414,23 @@ body {
 /* Calculator output (target = calculator): one SymPy result per cell row. */
 .calc-output {
   --calc-line-min-height: 24px;
-  --calc-operator-width: 20px;
+  --calc-operator-width: 28px;
   --calc-operator-gap: 16px;
+}
+
+.calc-stacked {
+  position: relative;
+  flex-direction: column;
+  align-items: stretch;
+  padding-block: 6px;
+}
+
+.calc-stacked.empty {
+  padding: 0;
+}
+
+.calc-stacked .calc-output-body {
+  padding: 0;
 }
 
 .calc-rows {
@@ -1440,6 +1449,18 @@ body {
   display: flex;
   align-items: center;
   gap: var(--calc-operator-gap);
+}
+
+.calc-stacked .calc-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+
+.calc-stacked .calc-row.updating {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
 }
 
 /* Reserve the same space for a short result, an error, or an evaluation
@@ -1751,9 +1772,19 @@ body {
   user-select: none;
 }
 
-/* Match the leading edge of the answer when the first result has a symbol. */
-.calc-output-body:has(.calc-row:first-child > .calc-operator) .calc-code-toggle {
-  margin-inline-start: calc(var(--calc-operator-width) + var(--calc-operator-gap));
+.calc-side .calc-code-toggle {
+  grid-area: -3 / 1 / -2 / -1;
+  justify-self: start;
+  margin: 0 8px 5px;
+  pointer-events: auto;
+}
+
+.calc-stacked .calc-code-toggle {
+  position: absolute;
+  top: 3px;
+  right: 8px;
+  z-index: 5;
+  white-space: nowrap;
 }
 
 .calc-code-toggle label {
@@ -1768,9 +1799,16 @@ body {
 }
 
 .calc-code-toggle .info-tip {
+  white-space: normal;
+}
+
+.calc-side .calc-code-toggle .info-tip {
   left: 0;
   right: auto;
-  white-space: normal;
+}
+
+.calc-stacked .calc-code-toggle .info-tip {
+  right: 0;
 }
 
 :root[data-theme='dark'] .calc-code .tok-kw,

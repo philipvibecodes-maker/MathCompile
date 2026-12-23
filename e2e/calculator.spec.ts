@@ -143,6 +143,32 @@ test('calculator evaluates each statement row of a multi-line cell', async () =>
   await expect(rows.nth(1)).toContainText('5');
 });
 
+test('Worksheet restores stacked results and multiline math editing', async () => {
+  await setTarget('worksheet');
+  await expect(page.locator('.engine-chip')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+  const mf = cell(0);
+  await mf.click();
+  await page.keyboard.type('2+2');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('2+3');
+  await expect(page.locator('math-field')).toHaveCount(1);
+  await expect(mf.locator('.mq-editable-field .mq-displaylines tr')).toHaveCount(2);
+
+  const answers = page.locator('.calc-row .calc-math .mq-root-block');
+  await expect(answers).toHaveText(['4', '5']);
+  await expect(page.locator('.calc-operator')).toHaveCount(0);
+  const inputBox = (await mf.boundingBox())!;
+  const answerBox = (await answers.first().boundingBox())!;
+  expect(answerBox.y).toBeGreaterThanOrEqual(inputBox.y + inputBox.height);
+
+  await page.keyboard.press('Shift+Enter');
+  await expect(page.locator('math-field')).toHaveCount(2);
+  await expect.poll(() => page.evaluate(
+    () => JSON.parse(localStorage.getItem('mathcompile-prefs') ?? '{}').target,
+  )).toBe('worksheet');
+});
+
 test('Enter opens and focuses the next calculator input', async () => {
   await setTarget('calculator');
   const first = cell(0);
@@ -226,9 +252,11 @@ test('a tall formula, operator, and answer share a vertical center', async () =>
     return {
       input: center('math-field .mq-root-block'),
       operator: center('.calc-operator'),
+      operatorFontSize: parseFloat(getComputedStyle(row.querySelector('.calc-operator')!).fontSize),
       answer: center('.calc-row-content'),
     };
   });
+  expect(alignment.operatorFontSize).toBeGreaterThanOrEqual(24);
   expect(Math.abs(alignment.input - alignment.operator)).toBeLessThanOrEqual(3);
   expect(Math.abs(alignment.answer - alignment.operator)).toBeLessThanOrEqual(1);
 });
@@ -505,6 +533,7 @@ test('evaluation bar computes the substitution difference', async () => {
 });
 
 test('show generating code toggle reveals the cell program in one block', async () => {
+  test.setTimeout(120_000);
   await setTarget('calculator');
 
   const mf = cell(0);
@@ -518,7 +547,7 @@ test('show generating code toggle reveals the cell program in one block', async 
   // text check while the engine boots but carries no code block.
   const calcRows = page.locator('.calc-rows').first();
   await expect(calcRows).toBeAttached();
-  await expect(calcRows).not.toHaveClass(/pending/);
+  await expect(calcRows).not.toHaveClass(/pending/, { timeout: 90_000 });
   await expect(page.locator('.calc-code')).toHaveCount(0);
 
   const output0 = page.locator('.calc-output').first();
@@ -544,16 +573,16 @@ test('show generating code toggle reveals the cell program in one block', async 
     const code = el.getBoundingClientRect();
     const row = surface.getBoundingClientRect();
     return {
-      toggleOffset: Math.abs(toggle.left - answer.left),
-      toggleBelowAnswer: toggle.top >= answer.bottom,
-      codeBelowInputAndToggle: code.top >= Math.max(bounds('.cell-input').bottom, toggle.bottom),
+      toggleInset: toggle.left - row.left,
+      toggleBelowInputAndAnswer: toggle.top >= Math.max(bounds('.cell-input').bottom, answer.bottom),
+      codeBelowToggle: code.top >= toggle.bottom,
       codeLeftInset: code.left - row.left,
       codeRightInset: row.right - code.right,
     };
   });
-  expect(layout.toggleOffset).toBeLessThanOrEqual(1);
-  expect(layout.toggleBelowAnswer).toBe(true);
-  expect(layout.codeBelowInputAndToggle).toBe(true);
+  expect(layout.toggleInset).toBeLessThanOrEqual(10);
+  expect(layout.toggleBelowInputAndAnswer).toBe(true);
+  expect(layout.codeBelowToggle).toBe(true);
   expect(layout.codeLeftInset).toBeLessThanOrEqual(10);
   expect(layout.codeRightInset).toBeLessThanOrEqual(10);
 

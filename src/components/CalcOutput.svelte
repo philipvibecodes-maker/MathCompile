@@ -14,12 +14,13 @@
   import PlotView from '../plot/PlotView.svelte';
   import CopyButton from './CopyButton.svelte';
 
-  // Per-cell SymPy output for the calculator target. Edits are debounced,
-  // then the cell evaluates through the codegen pipeline in the context
-  // of every cell above it — one result row per top-level statement;
-  // stale responses are dropped via the seq guard. Mounted only while
-  // target === 'calculator'.
-  let { cell, index }: { cell: Cell; index: number } = $props();
+  // Both evaluation layouts use the worksheet prefix and return one
+  // result row per top-level statement. Drop stale responses via seq.
+  let { cell, index, sideBySide }: {
+    cell: Cell;
+    index: number;
+    sideBySide: boolean;
+  } = $props();
 
   let rows = $state<CalcRow[]>([]);
   let pending = $state(false);
@@ -229,6 +230,7 @@
 
 <div
   class="cell-output calc-output"
+  class:calc-stacked={!sideBySide}
   class:empty={rows.length === 0 &&
     !pending &&
     failed === '' &&
@@ -245,8 +247,8 @@
       {#if rows.length > 0}
         <div class="calc-rows" class:pending={pending}>
         {#each rows as row, i (i)}
-          <div class="calc-row">
-            {#if cell.kind === 'math' && !row.stdout && (!row.ok || row.plot === undefined)}
+          <div class="calc-row" class:updating={i === 0 && pending && !interim}>
+            {#if sideBySide && cell.kind === 'math' && !row.stdout && (!row.ok || row.plot === undefined)}
               <span class="calc-operator">{row.ok && row.literalArithmetic ? '=' : '⇒'}</span>
             {/if}
             <div class="calc-row-content">
@@ -299,36 +301,6 @@
         {/if}
         </div>
       {/if}
-      {#if cellCode !== ''}
-        <div class="calc-code-toggle">
-          <label>
-            <input type="checkbox" bind:checked={showCode} />
-            Show generating code
-          </label>
-          <button
-            type="button"
-            class="info-icon"
-            aria-label="About the generating code"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="12" r="9" />
-              <line x1="12" y1="11" x2="12" y2="16.5" />
-              <circle cx="12" cy="7.5" r="0.75" fill="currentColor" />
-            </svg>
-            <span class="info-tip" role="tooltip" aria-hidden="true">
-              The Python program MathCompile generated and ran through SymPy
-              to produce this cell's results.
-            </span>
-          </button>
-        </div>
-      {/if}
       {#if pending && rows.length === 0}
         <!-- Empty cells and complete-but-empty results render nothing — a
              bare '…' reads as "still evaluating" forever. -->
@@ -336,6 +308,36 @@
       {/if}
     {/if}
   </div>
+  {#if cellCode !== '' && failed === ''}
+    <div class="calc-code-toggle">
+      <label>
+        <input type="checkbox" bind:checked={showCode} />
+        Show generating code
+      </label>
+      <button
+        type="button"
+        class="info-icon"
+        aria-label="About the generating code"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="9" />
+          <line x1="12" y1="11" x2="12" y2="16.5" />
+          <circle cx="12" cy="7.5" r="0.75" fill="currentColor" />
+        </svg>
+        <span class="info-tip" role="tooltip" aria-hidden="true">
+          The Python program MathCompile generated and ran through SymPy
+          to produce this cell's results.
+        </span>
+      </button>
+    </div>
+  {/if}
   {#if showCode && cellCode !== ''}
       {#if codeSplit}
         <pre class="calc-code has-fold"><button

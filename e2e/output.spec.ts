@@ -126,10 +126,11 @@ test('output select sits at the right end of the output column', async () => {
   expect(sel!.x + sel!.width).toBeGreaterThan(head!.x + head!.width - 12);
 });
 
-test('target select offers all codegen targets, calc+python enabled', async () => {
+test('target select offers both evaluation modes and enabled exports', async () => {
   await expect(page.locator('.target-select option')).toHaveText([
     'LaTeX',
     'Calculator',
+    'Worksheet',
     'Python',
     'JavaScript',
     'GLSL',
@@ -144,6 +145,7 @@ test('target select offers all codegen targets, calc+python enabled', async () =
   expect(disabled).toEqual([
     ['latex', false],
     ['calculator', false],
+    ['worksheet', false],
     ['python', false],
     ['javascript', true],
     ['glsl', true],
