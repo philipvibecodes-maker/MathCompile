@@ -12,6 +12,18 @@ const cell = (page: Page, i: number): Locator =>
 
 const pyInput = (page: Page): Locator => page.locator('textarea.py-input');
 
+function chipDistanceFromPythonLine(chip: Locator, line: number) {
+  return chip.evaluate((el, index) => {
+    const input = el.closest('.cell-input')!.querySelector('textarea')!;
+    const style = getComputedStyle(input);
+    const lineHeight = parseFloat(style.lineHeight);
+    const lineCenter = input.getBoundingClientRect().top
+      + parseFloat(style.paddingTop) + (index + 0.5) * lineHeight;
+    const rect = el.getBoundingClientRect();
+    return Math.abs(rect.top + rect.height / 2 - lineCenter);
+  }, line);
+}
+
 const setTarget = (page: Page, value: string) =>
   page.locator('.target-select select').evaluate((s, v) => {
     (s as HTMLSelectElement).value = v;
@@ -272,11 +284,48 @@ test('Python stdout is replaced on edit and survives a subsequent error', async 
   await expect(stdout).toHaveJSProperty('textContent', 'second\nthird\n');
   await expect(output.locator('.calc-operator')).toHaveCount(0);
   await expect(output.locator('.issue-error')).toContainText('stopped');
+  const chip = page.locator('.cell-input .calc-issues-inline li').filter({ hasText: 'stopped' });
+  await expect.poll(() => chipDistanceFromPythonLine(chip, 2)).toBeLessThan(1);
   await expect(output.getByRole('status')).toHaveCount(0);
 
   await pyInput(page).fill('42');
   await expect(stdout).toHaveCount(0);
   await expect(output.locator('.calc-row')).toHaveCount(0);
+});
+
+test('Python syntax errors and function failures annotate their source lines', async () => {
+  test.setTimeout(120_000);
+  await addPythonCell(page);
+  await setTarget(page, 'calculator');
+  const chip = page.locator('.cell-input .calc-issues-inline li');
+  for (const [line, source] of [
+    [1, 'if :\na = 1\nb = 2'],
+    [2, 'a = 1\nif :\nb = 2'],
+    [3, 'a = 1\nb = 2\nif :'],
+  ] as const) {
+    await pyInput(page).fill(source);
+    await expect(chip).toContainText(`invalid syntax (<string>, line ${line})`, { timeout: 90_000 });
+    await expect.poll(() => chipDistanceFromPythonLine(chip, line - 1)).toBeLessThan(1);
+  }
+
+  await pyInput(page).fill('def fail():\n    raise ValueError("function body")\nfail()');
+  await expect(chip).toContainText('function body');
+  await expect.poll(() => chipDistanceFromPythonLine(chip, 1)).toBeLessThan(1);
+
+  await pyInput(page).fill('def fail():\n    raise ValueError("earlier definition")');
+  await page.locator('.add-python').click();
+  await pyInput(page).last().fill('\na = 1\nfail()');
+  await expect(chip).toContainText('earlier definition');
+  await expect.poll(() => chipDistanceFromPythonLine(chip, 2)).toBeLessThan(1);
+
+  await pyInput(page).last().fill('raise ValueError("first line")\na = 1');
+  await expect(chip).toContainText('first line');
+  await expect.poll(() => chipDistanceFromPythonLine(chip, 0)).toBeLessThan(1);
+
+  await pyInput(page).last().fill('a = 1\n# ' + String.fromCharCode(0));
+  const issuePanel = page.locator('.cell-input .calc-issues:not(.calc-issues-inline)');
+  await expect(issuePanel).toContainText('source code string cannot contain null bytes');
+  await expect(chip).toHaveCount(0);
 });
 
 test('editing Python refreshes downstream math and marks its old result', async () => {

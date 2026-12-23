@@ -4,7 +4,7 @@ import {
   type MathFieldElement,
   type MoveOutDetail,
 } from './math-field';
-import { outputLatex } from '../compile/latex';
+import { applyLatexRules, outputLatex } from '../compile/latex';
 import { attachAutocompleteMenu } from './ac-menu';
 import { attachSymbolPicker } from './ac-picker';
 import { attachMatrixMenu } from './matrix-menu';
@@ -169,22 +169,25 @@ export function attachField(
         height: r.height,
         right: r.right - fieldRect.left,
       });
-      const rows = el.querySelectorAll<HTMLElement>(
-        '.mq-displaylines > table > tr',
-      );
-      if (rows.length > 0)
-        return [...rows].map((tr) =>
-          // The last td holds the line's math — its right edge is where
-          // an inline tail would start.
-          toAnchor(
-            (tr.querySelector('td:last-child') ?? tr).getBoundingClientRect(),
-          ),
+      const root = el.querySelector<HTMLElement>('.mq-root-block');
+      const source = el.value;
+      if (root && applyLatexRules(source, ['displaylines-unwrap']) !== source) {
+        // Only the compiler's outer displaylines wrapper owns source
+        // lines. Gathered expressions use the same grid styling.
+        const grid = root.querySelector(
+          ':scope > .mq-displaylines, :scope > .mq-selection > .mq-displaylines',
         );
+        const table = grid?.querySelector(':scope > table');
+        const rows = table?.querySelectorAll(':scope > tr, :scope > tbody > tr');
+        if (rows?.length)
+          return Array.from(rows, (row) => {
+            const cell = row.querySelector(':scope > td:last-child');
+            return toAnchor((cell ?? row).getBoundingClientRect());
+          });
+      }
       // Single-line field: the root block is the line; anchor at its
       // last rendered child's right edge so a tail hugs the expression.
-      const last =
-        el.querySelector<HTMLElement>('.mq-root-block')
-          ?.lastElementChild ?? el;
+      const last = root?.lastElementChild ?? el;
       return [toAnchor(last.getBoundingClientRect())];
     },
     dispose() {

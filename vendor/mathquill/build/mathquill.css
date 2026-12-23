@@ -34,6 +34,10 @@
   font-family: 'KaTeX_Caligraphic';
   src: local('KaTeX_Caligraphic Regular'), local('KaTeX_Caligraphic'), url(fonts/KaTeX_Caligraphic-Regular.woff2) format('woff2');
 }
+@font-face {
+  font-family: 'KaTeX_Fraktur';
+  src: url(fonts/KaTeX_Fraktur-Regular.woff2) format('woff2');
+}
 .mq-editable-field {
   display: -moz-inline-box;
   display: inline-block;
@@ -267,6 +271,15 @@
 .mq-math-mode b.mq-font {
   font-weight: bolder;
 }
+.mq-math-mode .mq-bf {
+  font-weight: bold;
+}
+.mq-math-mode .mq-bf .mq-font:not(b) {
+  font-weight: inherit;
+}
+.mq-math-mode .mq-it {
+  font-style: italic;
+}
 .mq-math-mode var,
 .mq-math-mode i,
 .mq-math-mode i.mq-font {
@@ -348,7 +361,12 @@
   font-style: normal;
 }
 .mq-math-mode .mq-fraktur {
-  font-family: 'Old English Text MT', 'UnifrakturMaguntia', fantasy, Symbola, serif;
+  font-family: 'KaTeX_Fraktur', Symbola, serif;
+  font-style: normal;
+}
+.mq-math-mode .mq-fraktur var,
+.mq-math-mode .mq-fraktur i:not(.mq-font) {
+  font-style: inherit;
 }
 .mq-math-mode .mq-fbox {
   border: 1px solid;
@@ -431,6 +449,24 @@
 }
 .mq-math-mode .mq-cancel-both {
   background: linear-gradient(to left top, transparent 46%, currentColor 49%, transparent 52%), linear-gradient(to right top, transparent 46%, currentColor 49%, transparent 52%);
+}
+.mq-math-mode .mq-non-leaf.mq-cancelto {
+  display: inline-flex;
+  align-items: baseline;
+}
+.mq-math-mode .mq-cancelto-target {
+  order: 1;
+  align-self: flex-start;
+  font-size: 0.8em;
+}
+.mq-math-mode .mq-cancelto-expression {
+  position: relative;
+  margin-top: 0.55em;
+}
+.mq-math-mode .mq-cancelto-expression > svg {
+  pointer-events: none;
+  fill: none;
+  stroke: currentColor;
 }
 .mq-math-mode .mq-binary-operator {
   padding: 0 0.2em;
@@ -557,93 +593,57 @@
 .mq-math-mode .mq-comma {
   padding-right: 0.167em;
 }
-.mq-math-mode .mq-matrix + .mq-supsub,
-.mq-math-mode .mq-matrix + .mq-cursor + .mq-supsub,
-.mq-math-mode .mq-displaylines + .mq-supsub,
-.mq-math-mode .mq-bracket-container + .mq-supsub {
+.mq-math-mode :is(:is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-cursor + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-selection > .mq-supsub:first-child, .mq-selection:has(> :is(.mq-matrix, .mq-displaylines, .mq-bracket-container):last-child) + .mq-supsub) {
   display: contents;
 }
-.mq-math-mode .mq-matrix + .mq-supsub > .mq-sup,
-.mq-math-mode .mq-matrix + .mq-cursor + .mq-supsub > .mq-sup,
-.mq-math-mode .mq-displaylines + .mq-supsub > .mq-sup,
-.mq-math-mode .mq-bracket-container + .mq-supsub > .mq-sup {
+.mq-math-mode :is(:is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-cursor + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-selection > .mq-supsub:first-child, .mq-selection:has(> :is(.mq-matrix, .mq-displaylines, .mq-bracket-container):last-child) + .mq-supsub) > .mq-sup {
   display: inline-block;
   vertical-align: top;
   overflow: visible;
   position: relative;
   top: -0.4em;
 }
-.mq-math-mode .mq-matrix + .mq-supsub:not(.mq-sup-only) > .mq-sup,
-.mq-math-mode .mq-matrix + .mq-cursor + .mq-supsub:not(.mq-sup-only) > .mq-sup,
-.mq-math-mode .mq-displaylines + .mq-supsub:not(.mq-sup-only) > .mq-sup,
-.mq-math-mode .mq-bracket-container + .mq-supsub:not(.mq-sup-only) > .mq-sup {
-  width: 0;
+.mq-math-mode :is(:is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-cursor + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-selection > .mq-supsub:first-child, .mq-selection:has(> :is(.mq-matrix, .mq-displaylines, .mq-bracket-container):last-child) + .mq-supsub):has(> .mq-sub) > .mq-sup {
+  width: max-content;
+  margin-inline-end: calc(-1 * var(--mq-sup-width, 0px));
 }
-.mq-math-mode .mq-matrix + .mq-supsub > .mq-sub,
-.mq-math-mode .mq-matrix + .mq-cursor + .mq-supsub > .mq-sub,
-.mq-math-mode .mq-displaylines + .mq-supsub > .mq-sub,
-.mq-math-mode .mq-bracket-container + .mq-supsub > .mq-sub {
+.mq-math-mode :is(:is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-cursor + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-selection > .mq-supsub:first-child, .mq-selection:has(> :is(.mq-matrix, .mq-displaylines, .mq-bracket-container):last-child) + .mq-supsub) > .mq-sub {
   display: inline-block;
   float: none;
   vertical-align: bottom;
   position: relative;
   top: 0.13em;
 }
-.mq-math-mode .mq-root-block:has(.mq-matrix ~ .mq-supsub),
-.mq-math-mode .mq-root-block:has(.mq-displaylines ~ .mq-supsub),
-.mq-math-mode .mq-root-block:has(.mq-bracket-container ~ .mq-supsub) {
+.mq-math-mode :is(:is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-cursor + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-selection > .mq-supsub:first-child, .mq-selection:has(> :is(.mq-matrix, .mq-displaylines, .mq-bracket-container):last-child) + .mq-supsub):has(> .mq-sup) > .mq-sub {
+  min-inline-size: var(--mq-sup-width, 0px);
+}
+.mq-math-mode .mq-selection :is(:is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-cursor + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-selection > .mq-supsub:first-child, .mq-selection:has(> :is(.mq-matrix, .mq-displaylines, .mq-bracket-container):last-child) + .mq-supsub) > .mq-sup,
+.mq-math-mode .mq-selection :is(:is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-cursor + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-selection > .mq-supsub:first-child, .mq-selection:has(> :is(.mq-matrix, .mq-displaylines, .mq-bracket-container):last-child) + .mq-supsub) > .mq-sub {
+  background-color: inherit;
+}
+.mq-math-mode .mq-root-block:is(:has(:is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-cursor + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-selection > .mq-supsub:first-child), :has(.mq-selection > :is(.mq-matrix, .mq-displaylines, .mq-bracket-container):last-child):has(.mq-selection + .mq-supsub)) {
   padding-top: 0.5em;
   padding-bottom: 0.4em;
   margin-top: -0.5em;
   margin-bottom: -0.4em;
 }
-.mq-math-mode .mq-sqrt-stem:has(.mq-matrix ~ .mq-supsub),
-.mq-math-mode .mq-denominator:has(.mq-matrix ~ .mq-supsub),
-.mq-math-mode .mq-overline:has(.mq-matrix ~ .mq-supsub),
-.mq-math-mode .mq-overarc:has(.mq-matrix ~ .mq-supsub),
-.mq-math-mode .mq-overbrace:has(.mq-matrix ~ .mq-supsub),
-.mq-math-mode .mq-overarrow:has(.mq-matrix ~ .mq-supsub),
-.mq-math-mode .mq-boxed:has(.mq-matrix ~ .mq-supsub),
-.mq-math-mode .mq-fbox:has(.mq-matrix ~ .mq-supsub),
-.mq-math-mode .mq-colorbox:has(.mq-matrix ~ .mq-supsub),
-.mq-math-mode .mq-sqrt-stem:has(.mq-displaylines ~ .mq-supsub),
-.mq-math-mode .mq-denominator:has(.mq-displaylines ~ .mq-supsub),
-.mq-math-mode .mq-overline:has(.mq-displaylines ~ .mq-supsub),
-.mq-math-mode .mq-overarc:has(.mq-displaylines ~ .mq-supsub),
-.mq-math-mode .mq-overbrace:has(.mq-displaylines ~ .mq-supsub),
-.mq-math-mode .mq-overarrow:has(.mq-displaylines ~ .mq-supsub),
-.mq-math-mode .mq-boxed:has(.mq-displaylines ~ .mq-supsub),
-.mq-math-mode .mq-fbox:has(.mq-displaylines ~ .mq-supsub),
-.mq-math-mode .mq-colorbox:has(.mq-displaylines ~ .mq-supsub),
-.mq-math-mode .mq-sqrt-stem:has(.mq-bracket-container ~ .mq-supsub),
-.mq-math-mode .mq-denominator:has(.mq-bracket-container ~ .mq-supsub),
-.mq-math-mode .mq-overline:has(.mq-bracket-container ~ .mq-supsub),
-.mq-math-mode .mq-overarc:has(.mq-bracket-container ~ .mq-supsub),
-.mq-math-mode .mq-overbrace:has(.mq-bracket-container ~ .mq-supsub),
-.mq-math-mode .mq-overarrow:has(.mq-bracket-container ~ .mq-supsub),
-.mq-math-mode .mq-boxed:has(.mq-bracket-container ~ .mq-supsub),
-.mq-math-mode .mq-fbox:has(.mq-bracket-container ~ .mq-supsub),
-.mq-math-mode .mq-colorbox:has(.mq-bracket-container ~ .mq-supsub) {
+.mq-math-mode .mq-sqrt-stem:is(:has(:is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-cursor + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-selection > .mq-supsub:first-child), :has(.mq-selection > :is(.mq-matrix, .mq-displaylines, .mq-bracket-container):last-child):has(.mq-selection + .mq-supsub)),
+.mq-math-mode .mq-denominator:is(:has(:is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-cursor + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-selection > .mq-supsub:first-child), :has(.mq-selection > :is(.mq-matrix, .mq-displaylines, .mq-bracket-container):last-child):has(.mq-selection + .mq-supsub)),
+.mq-math-mode .mq-overline:is(:has(:is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-cursor + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-selection > .mq-supsub:first-child), :has(.mq-selection > :is(.mq-matrix, .mq-displaylines, .mq-bracket-container):last-child):has(.mq-selection + .mq-supsub)),
+.mq-math-mode .mq-overarc:is(:has(:is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-cursor + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-selection > .mq-supsub:first-child), :has(.mq-selection > :is(.mq-matrix, .mq-displaylines, .mq-bracket-container):last-child):has(.mq-selection + .mq-supsub)),
+.mq-math-mode .mq-overbrace:is(:has(:is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-cursor + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-selection > .mq-supsub:first-child), :has(.mq-selection > :is(.mq-matrix, .mq-displaylines, .mq-bracket-container):last-child):has(.mq-selection + .mq-supsub)),
+.mq-math-mode .mq-overarrow:is(:has(:is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-cursor + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-selection > .mq-supsub:first-child), :has(.mq-selection > :is(.mq-matrix, .mq-displaylines, .mq-bracket-container):last-child):has(.mq-selection + .mq-supsub)),
+.mq-math-mode .mq-boxed:is(:has(:is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-cursor + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-selection > .mq-supsub:first-child), :has(.mq-selection > :is(.mq-matrix, .mq-displaylines, .mq-bracket-container):last-child):has(.mq-selection + .mq-supsub)),
+.mq-math-mode .mq-fbox:is(:has(:is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-cursor + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-selection > .mq-supsub:first-child), :has(.mq-selection > :is(.mq-matrix, .mq-displaylines, .mq-bracket-container):last-child):has(.mq-selection + .mq-supsub)),
+.mq-math-mode .mq-colorbox:is(:has(:is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-cursor + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-selection > .mq-supsub:first-child), :has(.mq-selection > :is(.mq-matrix, .mq-displaylines, .mq-bracket-container):last-child):has(.mq-selection + .mq-supsub)) {
   padding-top: 0.5em;
 }
-.mq-math-mode .mq-numerator:has(.mq-matrix ~ .mq-supsub),
-.mq-math-mode .mq-underline:has(.mq-matrix ~ .mq-supsub),
-.mq-math-mode .mq-underbrace:has(.mq-matrix ~ .mq-supsub),
-.mq-math-mode .mq-boxed:has(.mq-matrix ~ .mq-supsub),
-.mq-math-mode .mq-fbox:has(.mq-matrix ~ .mq-supsub),
-.mq-math-mode .mq-colorbox:has(.mq-matrix ~ .mq-supsub),
-.mq-math-mode .mq-numerator:has(.mq-displaylines ~ .mq-supsub),
-.mq-math-mode .mq-underline:has(.mq-displaylines ~ .mq-supsub),
-.mq-math-mode .mq-underbrace:has(.mq-displaylines ~ .mq-supsub),
-.mq-math-mode .mq-boxed:has(.mq-displaylines ~ .mq-supsub),
-.mq-math-mode .mq-fbox:has(.mq-displaylines ~ .mq-supsub),
-.mq-math-mode .mq-colorbox:has(.mq-displaylines ~ .mq-supsub),
-.mq-math-mode .mq-numerator:has(.mq-bracket-container ~ .mq-supsub),
-.mq-math-mode .mq-underline:has(.mq-bracket-container ~ .mq-supsub),
-.mq-math-mode .mq-underbrace:has(.mq-bracket-container ~ .mq-supsub),
-.mq-math-mode .mq-boxed:has(.mq-bracket-container ~ .mq-supsub),
-.mq-math-mode .mq-fbox:has(.mq-bracket-container ~ .mq-supsub),
-.mq-math-mode .mq-colorbox:has(.mq-bracket-container ~ .mq-supsub) {
+.mq-math-mode .mq-numerator:is(:has(:is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-cursor + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-selection > .mq-supsub:first-child), :has(.mq-selection > :is(.mq-matrix, .mq-displaylines, .mq-bracket-container):last-child):has(.mq-selection + .mq-supsub)),
+.mq-math-mode .mq-underline:is(:has(:is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-cursor + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-selection > .mq-supsub:first-child), :has(.mq-selection > :is(.mq-matrix, .mq-displaylines, .mq-bracket-container):last-child):has(.mq-selection + .mq-supsub)),
+.mq-math-mode .mq-underbrace:is(:has(:is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-cursor + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-selection > .mq-supsub:first-child), :has(.mq-selection > :is(.mq-matrix, .mq-displaylines, .mq-bracket-container):last-child):has(.mq-selection + .mq-supsub)),
+.mq-math-mode .mq-boxed:is(:has(:is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-cursor + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-selection > .mq-supsub:first-child), :has(.mq-selection > :is(.mq-matrix, .mq-displaylines, .mq-bracket-container):last-child):has(.mq-selection + .mq-supsub)),
+.mq-math-mode .mq-fbox:is(:has(:is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-cursor + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-selection > .mq-supsub:first-child), :has(.mq-selection > :is(.mq-matrix, .mq-displaylines, .mq-bracket-container):last-child):has(.mq-selection + .mq-supsub)),
+.mq-math-mode .mq-colorbox:is(:has(:is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-cursor + .mq-supsub, :is(.mq-matrix, .mq-displaylines, .mq-bracket-container) + .mq-selection > .mq-supsub:first-child), :has(.mq-selection > :is(.mq-matrix, .mq-displaylines, .mq-bracket-container):last-child):has(.mq-selection + .mq-supsub)) {
   padding-bottom: 0.4em;
 }
 .mq-math-mode .mq-array > span {

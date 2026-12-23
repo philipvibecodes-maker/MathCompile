@@ -10284,6 +10284,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
     LatexCmds['\u25b1'] = LatexCmds.parallelogram = bindVanillaSymbol('\\parallelogram ', '&#9649;', 'parallelogram');
     LatexCmds['\u2247'] = LatexCmds.ncong = bindBinaryOperator('\\ncong ', '&ncong;', 'ncong', 'not congruent');
     LatexCmds['\u2241'] = LatexCmds.nsim = bindBinaryOperator('\\nsim ', '&nsim;', 'nsim', 'not similar');
+    /// <reference lib="es2015.reflect" />
     /***************************
      * Commands and Operators.
      **************************/
@@ -10627,6 +10628,64 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
         return chars;
     }
     Options.prototype.charsThatBreakOutOfSupSub = '';
+    var scriptWidthSpacerTag = 'mq-script-width-spacer';
+    function setScriptWidth(sup, width) {
+        var _c;
+        var pair = sup.parentElement;
+        if (width &&
+            (pair === null || pair === void 0 ? void 0 : pair.isConnected) &&
+            ((_c = pair.lastElementChild) === null || _c === void 0 ? void 0 : _c.localName) === scriptWidthSpacerTag &&
+            pair.style.getPropertyValue('--mq-sup-width') !== width) {
+            pair.style.setProperty('--mq-sup-width', width);
+        }
+    }
+    var scriptWidthObserver;
+    if (typeof customElements !== 'undefined' &&
+        !customElements.get(scriptWidthSpacerTag)) {
+        // Construct the native element directly because MathQuill emits ES5.
+        var WidthSpacer_1 = function () {
+            return Reflect.construct(HTMLElement, [], WidthSpacer_1);
+        };
+        WidthSpacer_1.prototype = Object.create(HTMLElement.prototype, {
+            constructor: { value: WidthSpacer_1, configurable: true, writable: true }
+        });
+        WidthSpacer_1.prototype.connectedCallback = function () {
+            var _c;
+            var sup = (_c = this.parentElement) === null || _c === void 0 ? void 0 : _c.querySelector(':scope > .mq-sup');
+            if (!sup)
+                return;
+            setScriptWidth(sup, getComputedStyle(sup).width);
+            if (typeof ResizeObserver === 'undefined')
+                return;
+            this.superscript = sup;
+            if (!scriptWidthObserver) {
+                scriptWidthObserver = new ResizeObserver(function (entries) {
+                    // A nested script can change its enclosing exponent's measured width.
+                    requestAnimationFrame(function () {
+                        var _c;
+                        for (var _i = 0, entries_1 = entries; _i < entries_1.length; _i++) {
+                            var entry = entries_1[_i];
+                            var size = (_c = entry.borderBoxSize) === null || _c === void 0 ? void 0 : _c[0];
+                            setScriptWidth(entry.target, size ? size.inlineSize + 'px' : getComputedStyle(entry.target).width);
+                        }
+                    });
+                });
+            }
+            scriptWidthObserver.observe(sup, { box: 'border-box' });
+        };
+        WidthSpacer_1.prototype.disconnectedCallback = function () {
+            if (this.superscript)
+                scriptWidthObserver === null || scriptWidthObserver === void 0 ? void 0 : scriptWidthObserver.unobserve(this.superscript);
+            this.superscript = undefined;
+        };
+        customElements.define(scriptWidthSpacerTag, WidthSpacer_1);
+    }
+    function scriptSpacer(paired) {
+        var spacer = document.createElement(paired && typeof customElements !== 'undefined' ? scriptWidthSpacerTag : 'span');
+        spacer.style.cssText = 'display:inline-block;width:0';
+        spacer.textContent = U_ZERO_WIDTH_SPACE;
+        return spacer;
+    }
     /**
      * A SupSub node is a superscript, subscript, or both. It is possible to edit a SupSub node
      * from being a superscript to a subscript without deleting the node by adding a subscript
@@ -10645,9 +10704,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                 domView = new DOMView(1, function (blocks) {
                     return h('span', { class: 'mq-supsub mq-non-leaf' }, [
                         h.block('span', { class: 'mq-sub' }, blocks[0]),
-                        h('span', { style: 'display:inline-block;width:0' }, [
-                            h.text(U_ZERO_WIDTH_SPACE)
-                        ])
+                        scriptSpacer(false)
                     ]);
                 });
             }
@@ -10959,6 +11016,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                     .prependTo(this.domFrag().oneElement())
                     .oneElement());
                 NodeBase.linkElementByBlockNode(block.domFrag().oneElement(), block);
+                this.domFrag().oneElement().lastElementChild.replaceWith(scriptSpacer(true));
             }
             else {
                 this.sub = this.downInto = this.sup.downOutOf = block;
@@ -10969,9 +11027,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                     .appendTo(this.domFrag().oneElement())
                     .oneElement());
                 NodeBase.linkElementByBlockNode(block.domFrag().oneElement(), block);
-                this.domFrag().append(domFrag(h('span', { style: 'display:inline-block;width:0' }, [
-                    h.text(U_ZERO_WIDTH_SPACE)
-                ])));
+                this.domFrag().append(domFrag(scriptSpacer(true)));
             }
             var _loop_4 = function (i) {
                 var cmd = this_4;
@@ -10998,6 +11054,9 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                     delete cmdOppositeSupsub.deleteOutOf; // TODO - refactor so this method can be optional
                     if (supsub === 'sub') {
                         cmd.domFrag().addClass('mq-sup-only').children().last().remove();
+                    }
+                    else {
+                        cmd.domFrag().oneElement().lastElementChild.replaceWith(scriptSpacer(false));
                     }
                     this.remove();
                 };
@@ -13125,8 +13184,20 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
     LatexCmds.cancelto = function () {
         return new MathCommand('\\cancelto', new DOMView(2, function (blocks) {
             return h('span', { class: 'mq-non-leaf mq-cancel mq-cancelto' }, [
-                h.block('span', { class: 'mq-cancelto-arrow' }, blocks[0]),
-                h.block('span', {}, blocks[1])
+                h.block('span', { class: 'mq-cancelto-target' }, blocks[0]),
+                h('span', { class: 'mq-cancelto-expression' }, [
+                    h.block('span', {}, blocks[1]),
+                    h('svg', {
+                        'aria-hidden': 'true',
+                        preserveAspectRatio: 'none',
+                        viewBox: '0 0 100 100'
+                    }, [
+                        h('path', {
+                            d: 'M 3 95 L 96 5 M 84 5 L 96 5 L 96 20',
+                            'vector-effect': 'non-scaling-stroke'
+                        })
+                    ])
+                ])
             ]);
         }));
     };

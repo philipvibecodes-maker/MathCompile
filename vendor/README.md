@@ -190,6 +190,10 @@ Inline `// MATHCOMPILE:` edits, by file:
   text-mode accents (`\v` `\u` `\r` `\d` `\b` `\c`), font-selection
   commands (`\usefont` `\fontsize` `\fontfamily` …), and the TeX
   primitives/keywords as verbatim leaves.
+- `src/css/font.less` + `src/fonts/KaTeX_Fraktur-Regular.woff2` bundle the
+  Fraktur face for `\mathfrak` with its SIL OFL notice. `src/css/math.less`
+  applies the bold-symbol typography and lays out the target and cancellation
+  arrow for `\cancelto`.
 - `src/commands/text.ts` — text-mode content tolerates nested braces
   (depth 3) and balanced braces round-trip raw so pasted
   `\textit{x_{2}}` survives; `\sf`/`\tt` accept the old-style

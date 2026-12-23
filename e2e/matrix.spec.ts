@@ -2,11 +2,6 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { clearFirstCell, sharedPage, resetApp } from './helpers';
 
-// Residual browser-only matrix coverage — everything serialization- and
-// DOM-structure-level (env parsing, row/column add/delete, in-grid
-// arrows, delete shortcuts) moved to src/editor/mq-matrix.test.ts. This
-// keeps only the computed-style pin, which needs a real browser.
-
 const cell = (page: Page, i = 0): Locator =>
   page.locator('math-field').nth(i);
 
@@ -55,4 +50,30 @@ test('a new line after a matrix keeps the matrix column spacing', async () => {
   });
   expect(metrics?.spacing).toBe('3px');
   expect(metrics?.padding).not.toBe('1.84px 0px');
+});
+
+test('nested grids keep calculator issues beside their outer source line', async () => {
+  test.setTimeout(120_000);
+  const mf = cell(page);
+  const incompatible = String.raw`\begin{pmatrix}1&2\end{pmatrix}+\begin{pmatrix}1\\2\end{pmatrix}`;
+  const middle = [
+    String.raw`\begin{gathered}x\\y\end{gathered}`,
+    'x+y',
+  ];
+  await setValue(mf, String.raw`\displaylines{a=1\\${middle[0]}\\${incompatible}}`);
+  await page.locator('.target-select select').selectOption('calculator');
+  await expect(page.locator('.engine-chip')).toContainText('SymPy ready', { timeout: 90_000 });
+  const chip = page.locator('.cell-input .calc-issues-inline li').filter({ hasText: 'Matrix size mismatch' });
+  const distanceFromLastRow = () => chip.evaluate((el) => {
+    const grid = el.closest('.cell-input')!.querySelector<HTMLTableElement>(
+      'math-field .mq-root-block > .mq-displaylines > table',
+    )!;
+    const row = grid.rows[grid.rows.length - 1].getBoundingClientRect();
+    const issue = el.getBoundingClientRect();
+    return Math.abs(row.top + row.height / 2 - issue.top - issue.height / 2);
+  });
+  await expect.poll(distanceFromLastRow).toBeLessThan(1);
+
+  await setValue(mf, String.raw`\displaylines{a=1\\${middle[1]}\\${incompatible}}`);
+  await expect.poll(distanceFromLastRow).toBeLessThan(1);
 });

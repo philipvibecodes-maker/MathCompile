@@ -245,7 +245,14 @@
       </div>
     {:else}
       {#if rows.length > 0}
-        <div class="calc-rows" class:pending={pending}>
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to focus the scroll region.) -->
+        <div
+          class="calc-rows"
+          class:pending={pending}
+          role="region"
+          aria-label="Calculator results"
+          tabindex="0"
+        >
         {#each rows as row, i (i)}
           <div class="calc-row" class:updating={i === 0 && pending && !interim}>
             {#if sideBySide && cell.kind === 'math' && !row.stdout && (!row.ok || row.plot === undefined)}

@@ -57,10 +57,12 @@
     // the cell itself runs out of room.
     overlayW = overlayEl?.clientWidth ?? 0;
   });
-  // The anchor row a line-bound issue pins to (clamp to the rendered
-  // lines; unbound issues pin to line 0).
-  const anchorRow = (line: number | undefined): number =>
-    Math.min(line ?? 0, anchors.length - 1);
+  const unlocatedPythonError = (issue: (typeof issues)[number]) =>
+    cell.kind === 'python' && issue.severity === 'error' && issue.line === undefined;
+
+  const unanchoredIssues = $derived(
+    anchors.length === 0 ? issues : issues.filter(unlocatedPythonError),
+  );
 
   // One chip per input line — issues on the same line stack inside it,
   // so a second issue can't drift down onto the next line's anchor.
@@ -70,7 +72,8 @@
       : (() => {
           const byLine = new Map<number, typeof issues>();
           for (const iss of issues) {
-            const row = anchorRow(iss.line);
+            if (unlocatedPythonError(iss)) continue;
+            const row = Math.min(iss.line ?? 0, anchors.length - 1);
             byLine.set(row, [...(byLine.get(row) ?? []), iss]);
           }
           return [...byLine.entries()]
@@ -82,7 +85,7 @@
 
 {#if issues.length > 0}
   {#if issuesVisible}
-    {#if anchors.length > 0}
+    {#if chips.length > 0}
       <ul
         class="calc-issues calc-issues-inline"
         bind:this={overlayEl}
@@ -111,13 +114,14 @@
           </li>
         {/each}
       </ul>
-    {:else}
+    {/if}
+    {#if unanchoredIssues.length > 0}
       <ul
         class="calc-issues"
         in:fade={{ duration: appStore.fadeInMs }}
         out:fade={{ duration: appStore.fadeOutMs }}
       >
-        {#each issues as iss, j (j)}
+        {#each unanchoredIssues as iss, j (j)}
           <li class="issue-{iss.severity}">
             {#if iss.severity === 'error'}<span
                 class="parse-error-icon"

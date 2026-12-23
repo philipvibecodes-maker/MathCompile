@@ -1430,6 +1430,7 @@ body {
 }
 
 .calc-stacked .calc-output-body {
+  align-self: stretch;
   padding: 0;
 }
 
@@ -1583,7 +1584,12 @@ body {
 }
 
 .calc-math {
-  min-width: 0;
+  flex: none;
+}
+
+.calc-math.mq-math-mode > .mq-root-block {
+  width: max-content;
+  overflow: visible;
 }
 
 .calc-text,
@@ -1781,11 +1787,7 @@ body {
 }
 
 .calc-stacked .calc-code-toggle {
-  position: absolute;
-  top: 3px;
-  right: 8px;
-  z-index: 5;
-  white-space: nowrap;
+  align-self: flex-end;
 }
 
 .calc-code-toggle label {

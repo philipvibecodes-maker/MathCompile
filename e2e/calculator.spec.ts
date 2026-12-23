@@ -601,6 +601,83 @@ test('show generating code toggle reveals the cell program in one block', async 
   await expect(page.locator('.calc-code')).toHaveCount(0);
 });
 
+test('wide exact results can scroll to their last digit in both layouts', async () => {
+  test.setTimeout(120_000);
+  const originalViewport = page.viewportSize()!;
+  const enter = (latex: string) =>
+    cell(0).evaluate((el, value) => { (el as { value: string }).value = value; }, latex);
+  const output = page.locator('.calc-output').first();
+  const scroller = output.locator('.calc-rows');
+  const digits = output.locator('.calc-math .mq-digit');
+  const exact = (2n ** 1000n).toString();
+  try {
+    for (const width of [1400, 420]) {
+      await page.setViewportSize({ width, height: originalViewport.height });
+      for (const target of ['calculator', 'worksheet']) {
+        await setTarget(target);
+        await enter('2+2');
+        await expect(output.locator('.calc-math .mq-root-block')).toHaveText('4');
+        await expect.poll(() => scroller.evaluate(
+          (el) => el.scrollWidth - el.clientWidth,
+        )).toBe(0);
+        const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+
+        await enter('2^{1000}');
+        await expect(output.locator('.calc-math .mq-root-block')).toHaveText(exact, {
+          timeout: 90_000,
+        });
+        await expect.poll(() => scroller.evaluate(
+          (el) => el.scrollWidth - el.clientWidth,
+        )).toBeGreaterThan(0);
+
+        await scroller.hover();
+        await page.mouse.wheel(10_000, 0);
+        await expect.poll(() => digits.last().evaluate((digit) => {
+          const viewport = digit.closest('.calc-rows')!.getBoundingClientRect();
+          const end = digit.getBoundingClientRect();
+          return end.left >= viewport.left && end.right <= viewport.right + 1;
+        })).toBe(true);
+        await expect(digits.last()).toHaveText(exact.at(-1)!);
+        expect(await page.evaluate(
+          () => document.documentElement.scrollWidth,
+        )).toBe(pageWidth);
+
+        const scrollEnd = await scroller.evaluate((el) => el.scrollLeft);
+        await scroller.focus();
+        await expect(scroller).toBeFocused();
+        await page.keyboard.press('ArrowLeft');
+        await expect.poll(() => scroller.evaluate((el) => el.scrollLeft)).toBeLessThan(scrollEnd);
+
+        const toggle = output.locator('.calc-code-toggle');
+        expect((await toggle.boundingBox())!.y).toBeGreaterThanOrEqual(
+          await scroller.evaluate((el) => el.getBoundingClientRect().bottom),
+        );
+      }
+    }
+  } finally {
+    await page.setViewportSize(originalViewport);
+  }
+});
+
+test('wide compound results contribute their full width to the scroller', async () => {
+  test.setTimeout(120_000);
+  await setTarget('worksheet');
+  const scroller = page.locator('.calc-rows').first();
+  const exact = (2n ** 1000n).toString();
+  const cases = [
+    ['2^{1000}+x', '.mq-root-block'],
+    ['\\frac{2^{1000}}{x}', '.mq-numerator'],
+    ['\\begin{pmatrix}2^{1000}&x\\end{pmatrix}', '.mq-matrix'],
+  ];
+  for (const [latex, part] of cases) {
+    await cell(0).evaluate((el, value) => { (el as { value: string }).value = value; }, latex);
+    await expect(scroller.locator(`.calc-math ${part}`)).toContainText(exact, { timeout: 90_000 });
+    await expect.poll(() => scroller.evaluate(
+      (el) => el.scrollWidth - el.clientWidth,
+    )).toBeGreaterThan(0);
+  }
+});
+
 // Last: its mid-test reload kills the shared worker, so nothing after
 // it should depend on the warm boot.
 test('reload evaluates each persisted cell to its own result', async () => {

@@ -78,11 +78,16 @@ export const cellIssues = $state<
   Record<number, (Issue & { line?: number })[]>
 >({});
 
+type WorkerRow = CalcRowOk | (CalcRowErr & {
+  /** Zero-based source location from compiling or executing a Python cell. */
+  sourceLine?: number;
+});
+
 interface WorkerReply {
   type?: 'ready' | 'init-error';
   id: number;
   ok: boolean;
-  rows?: CalcRow[];
+  rows?: WorkerRow[];
   error?: string;
 }
 
@@ -90,7 +95,7 @@ let worker: Worker | undefined;
 let nextId = 1;
 const pending = new Map<
   number,
-  { resolve: (rows: CalcRow[]) => void; reject: (e: Error) => void }
+  { resolve: (rows: WorkerRow[]) => void; reject: (e: Error) => void }
 >();
 
 function failAll(message: string) {
@@ -183,6 +188,7 @@ export function evaluate(
     });
   }
   const last = prog.cells[prog.cells.length - 1];
+  const pythonSource = cells[cells.length - 1]?.kind === 'python';
   // Issues not bound to a statement (errors plus advisory notes, like
   // the python overlay's list) become error rows interleaved by line.
   const issueRows = last.issues.map(
@@ -216,12 +222,21 @@ export function evaluate(
         const { code } = shownPrograms(prog, rowCode);
         const merged = [
           ...r
-            .map((row, i) => ({
-              row: row.ok && last.statements[i]?.equalsResult
-                ? { ...row, equalsResult: true as const }
-                : row,
-              line: last.statementLines[i],
-            }))
+            .map((row, i) => {
+              if (!row.ok) {
+                const { sourceLine, ...issue } = row;
+                return {
+                  row: issue,
+                  line: pythonSource ? sourceLine : last.statementLines[i],
+                };
+              }
+              return {
+                row: last.statements[i]?.equalsResult
+                  ? { ...row, equalsResult: true as const }
+                  : row,
+                line: last.statementLines[i],
+              };
+            })
             // Exec-only statements (defs) leave marker rows behind.
             .filter(({ row }) => !(row.ok && row.silent)),
           ...issueRows.map((row) => ({ row, line: row.line })),
@@ -265,17 +280,18 @@ export function evaluate(
       id,
       program: {
         prelude: prog.prelude,
-        cells: prog.cells.map((c) => ({
-          // Content key for the worker's snapshot chain — the first
-          // cell whose program differs is where eval rewinds to.
-          key: JSON.stringify({
+        cells: prog.cells.map((c, i) => {
+          const pythonSource = cells[i].kind === 'python';
+          return {
+            // Include the cell kind because identical verbatim code may
+            // come from a standalone Python cell or a math annotation.
+            key: JSON.stringify({ defs: c.defs, statements: c.statements, pythonSource }),
             defs: c.defs,
             statements: c.statements,
-          }),
-          defs: c.defs,
-          statements: c.statements,
-          mathOnly: c.statements.every((stmt) => !stmt.silent || stmt.declaration === true),
-        })),
+            mathOnly: c.statements.every((stmt) => !stmt.silent || stmt.declaration === true),
+            pythonSource,
+          };
+        }),
       },
     });
   });
