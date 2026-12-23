@@ -318,9 +318,9 @@ export function emitCollection(
               PREC_ATOM,
             ]);
           }
-          if (isStr(elem))
-            return emitter.scope.withLambdaBound([elem], () => [
-              `${emitter.sp}ConditionSet(${emitter.sym(elem)}, ${emitter.emit(condPred)})`,
+          if (isStr(elem) || isHead(elem, 'Tuple'))
+            return emitter.scope.withLambdaBound(isStr(elem) ? [elem] : elem.slice(1).filter(isStr), () => [
+              `${emitter.sp}ConditionSet(${isStr(elem) ? emitter.sym(elem) : emitter.emit(elem)}, ${emitter.emit(condPred)})`,
               PREC_ATOM,
             ]);
         }
