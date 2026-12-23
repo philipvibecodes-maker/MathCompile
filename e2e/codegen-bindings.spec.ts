@@ -57,6 +57,5 @@ for (const importAll of [true, false]) {
       await expect(row.locator('.calc-math .mq-root-block, .calc-text').last()).toHaveText(c.expected);
     }
     await expect(page.locator('.calc-rows .issue-error')).toHaveCount(0);
-    await expect(page.locator('.calc-issues .issue-error')).toHaveCount(0);
   });
 }

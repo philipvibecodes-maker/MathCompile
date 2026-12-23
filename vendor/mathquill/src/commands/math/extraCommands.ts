@@ -697,8 +697,24 @@ LatexCmds.cancelto = () =>
     '\\cancelto',
     new DOMView(2, (blocks) =>
       h('span', { class: 'mq-non-leaf mq-cancel mq-cancelto' }, [
-        h.block('span', { class: 'mq-cancelto-arrow' }, blocks[0]),
-        h.block('span', {}, blocks[1])
+        h.block('span', { class: 'mq-cancelto-target' }, blocks[0]),
+        h('span', { class: 'mq-cancelto-expression' }, [
+          h.block('span', {}, blocks[1]),
+          h(
+            'svg',
+            {
+              'aria-hidden': 'true',
+              preserveAspectRatio: 'none',
+              viewBox: '0 0 100 100'
+            },
+            [
+              h('path', {
+                d: 'M 3 95 L 96 5 M 84 5 L 96 5 L 96 20',
+                'vector-effect': 'non-scaling-stroke'
+              })
+            ]
+          )
+        ])
       ])
     )
   );

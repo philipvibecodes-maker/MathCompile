@@ -41,6 +41,7 @@ interface EvalCellMsg {
   statements: CalcStatementMsg[];
   /** True only for compiler-generated math with no verbatim Python. */
   mathOnly?: boolean;
+  pythonSource?: boolean;
 }
 
 interface EvalRequest {
@@ -1215,6 +1216,44 @@ _snaps = []
 _prelude = None
 _replay_on_rewind = False
 
+def _mc_source_line(code, trace):
+    source_codes = set()
+    pending = [code]
+    while pending:
+        current = pending.pop()
+        source_codes.add(id(current))
+        pending.extend(child for child in current.co_consts if isinstance(child, type(code)))
+
+    # Take the deepest frame from this cell. If an earlier cell's
+    # function raises, the current cell's call remains the anchor.
+    line = None
+    while trace is not None:
+        if id(trace.tb_frame.f_code) in source_codes:
+            line = trace.tb_lineno
+        trace = trace.tb_next
+    return line
+
+def _mc_run_silent(source, ns, python_source):
+    with StringIO() as stream:
+        compiled = None
+        try:
+            with redirect_stdout(stream):
+                if python_source:
+                    compiled = compile(source, '<string>', 'exec')
+                exec(source if compiled is None else compiled, ns)
+        except Exception as e:
+            row = {'ok': False, 'error': str(e), 'stdout': stream.getvalue()}
+            line = None
+            if compiled is not None:
+                line = _mc_source_line(compiled, e.__traceback__)
+            elif python_source and isinstance(e, SyntaxError):
+                line = e.lineno
+            if line is not None and line > 0:
+                row['sourceLine'] = line - 1
+            return row
+        stdout = stream.getvalue()
+        return {'ok': True, 'silent': not stdout, 'stdout': stdout}
+
 def _mc_run_cell(cell, ns):
     # The cell's decl lines exec first (a no-op when the names were bound
     # above — compileCellsForCalc only emits decls for new names), then
@@ -1232,15 +1271,7 @@ def _mc_run_cell(cell, ns):
                 continue
             if stmt.get('silent'):
                 # Capture output on the row so it follows the cell snapshot.
-                with StringIO() as stream:
-                    try:
-                        with redirect_stdout(stream):
-                            exec(stmt['code'], ns)
-                    except Exception as e:
-                        out.append({'ok': False, 'error': str(e), 'stdout': stream.getvalue()})
-                    else:
-                        stdout = stream.getvalue()
-                        out.append({'ok': True, 'silent': not stdout, 'stdout': stdout})
+                out.append(_mc_run_silent(stmt['code'], ns, cell.get('pythonSource', False)))
                 continue
             val = _mc_eval_stmt(stmt, ns)
             # A _mc_plot marker isn't a value row — sample the

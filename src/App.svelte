@@ -5,7 +5,6 @@
   import PythonField from './components/PythonField.svelte';
   import MarkdownField from './components/MarkdownField.svelte';
   import CalcOutput from './components/CalcOutput.svelte';
-  import CalcIssues from './components/CalcIssues.svelte';
   import CopyButton from './components/CopyButton.svelte';
   import { TARGETS } from './compile/targets';
   import type { TargetId } from './compile/targets';
@@ -617,9 +616,11 @@
               onpointerdown={(e) => {
                 // Blank row space focuses the editor. Keep native pointer
                 // behavior on the editor, results, and output controls.
+                const target = e.target;
                 if (
-                  e.target instanceof Element &&
-                  e.target.matches('.cell-stack, .cell-input, .calc-output-body, .calc-rows, .calc-row')
+                  target instanceof Element &&
+                  target.matches('.cell-stack, .cell-input, .calc-output-body, .calc-rows, .calc-row') &&
+                  !(target.matches('.calc-rows') && target.scrollWidth > target.clientWidth)
                 ) {
                   e.preventDefault();
                   appStore.focusCell(cell.id);
@@ -633,9 +634,6 @@
                   <MarkdownField {cell} />
                 {:else}
                   <MathField {cell} />
-                {/if}
-                {#if evaluates && cell.kind !== 'markdown'}
-                  <CalcIssues {cell} />
                 {/if}
               </div>
               {#if evaluates && cell.kind !== 'markdown'}

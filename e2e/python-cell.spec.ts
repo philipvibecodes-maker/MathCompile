@@ -217,11 +217,11 @@ test('python cells evaluate in the calculator — defs stay silent, notes surfac
   // defs are inputs, not results. The malformed-alias note still
   // surfaces (needs the real engine — no interim for python cells).
   const row = page.locator('.expr-row').nth(1);
-  await expect(row.locator('.issue-note')).toContainText(
+  await expect(row.locator('.calc-output')).toContainText(
     'expands to Measurement(0, x)',
     { timeout: 90_000 },
   );
-  await expect(row.locator('.calc-issues')).toContainText(
+  await expect(row.locator('.calc-output')).toContainText(
     'different # @latex name',
   );
   await expect(row.locator('.calc-result')).toHaveCount(0);
@@ -244,13 +244,13 @@ test('rejects math declarations that collide with live Python names', async () =
   await setTarget(page, 'calculator');
 
   const output = page.locator('.expr-row').nth(2);
-  await expect(output.locator('.calc-issues')).toContainText(
+  await expect(output.locator('.calc-output')).toContainText(
     'math binding is immutable: b', { timeout: 90_000 },
   );
   await field.evaluate((el) => {
     (el as unknown as { value: string }).value = 'a+1';
   });
-  await expect(output.locator('.calc-issues')).toContainText('math binding is immutable: a');
+  await expect(output.locator('.calc-output')).toContainText('math binding is immutable: a');
 
   // Removing the Python binding lets the same math declaration succeed.
   await pyInput(page).fill('b = 6');
@@ -271,12 +271,42 @@ test('Python stdout is replaced on edit and survives a subsequent error', async 
   await expect(output.getByRole('status')).toHaveText('Updating…');
   await expect(stdout).toHaveJSProperty('textContent', 'second\nthird\n');
   await expect(output.locator('.calc-operator')).toHaveCount(0);
-  await expect(output.locator('.issue-error')).toContainText('stopped');
+  await expect(output.locator('.issue-text')).toHaveText('Line 3: stopped');
+  await expect(page.locator('.cell-input .issue-text')).toHaveCount(0);
   await expect(output.getByRole('status')).toHaveCount(0);
 
   await pyInput(page).fill('42');
   await expect(stdout).toHaveCount(0);
   await expect(output.locator('.calc-row')).toHaveCount(0);
+});
+
+test('Python syntax errors and function failures annotate their source lines', async () => {
+  test.setTimeout(120_000);
+  await addPythonCell(page);
+  await setTarget(page, 'calculator');
+  const issue = page.locator('.calc-output .issue-error .issue-text');
+  for (const [line, source] of [
+    [1, 'if :\na = 1\nb = 2'],
+    [2, 'a = 1\nif :\nb = 2'],
+    [3, 'a = 1\nb = 2\nif :'],
+  ] as const) {
+    await pyInput(page).fill(source);
+    await expect(issue).toHaveText(`Line ${line}: invalid syntax (<string>, line ${line})`, { timeout: 90_000 });
+  }
+
+  await pyInput(page).fill('def fail():\n    raise ValueError("function body")\nfail()');
+  await expect(issue).toHaveText('Line 2: function body');
+
+  await pyInput(page).fill('def fail():\n    raise ValueError("earlier definition")');
+  await page.locator('.add-python').click();
+  await pyInput(page).last().fill('\na = 1\nfail()');
+  await expect(issue).toHaveText('Line 3: earlier definition');
+
+  await pyInput(page).last().fill('raise ValueError("first line")\na = 1');
+  await expect(issue).toHaveText('Line 1: first line');
+
+  await pyInput(page).last().fill('a = 1\n# ' + String.fromCharCode(0));
+  await expect(issue).toHaveText('source code string cannot contain null bytes');
 });
 
 test('editing Python refreshes downstream math and marks its old result', async () => {

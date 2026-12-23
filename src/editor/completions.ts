@@ -234,6 +234,8 @@ export const COMPLETIONS: CompletionItem[] = [
   { name: 'tilde', hint: 'accent', preview: '\\tilde{x}' },
   { name: 'overline', preview: '\\overline{AB}' },
   { name: 'underline', preview: '\\underline{u}' },
+  { name: 'cancel', hint: 'cross out', preview: '\\cancel{x}' },
+  { name: 'cancelto', hint: 'cross out with an arrow to a value', preview: '\\cancelto{0}{x}' },
   { name: 'overset', hint: 'stack above', preview: '\\overset{a}{b}' },
   { name: 'lfloor', hint: '⌊' },
   { name: 'rfloor', hint: '⌋' },
