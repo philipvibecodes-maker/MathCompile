@@ -244,6 +244,7 @@ test('a tall formula, operator, and answer share a vertical center', async () =>
   });
 
   await expect(page.locator('.calc-code-toggle')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.calc-operator')).toHaveText('=');
   const alignment = await page.locator('.calc-side').first().evaluate((row) => {
     const center = (selector: string) => {
       const box = row.querySelector(selector)!.getBoundingClientRect();

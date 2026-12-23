@@ -18,13 +18,13 @@ import {
   type MathJson,
   type NormalizeOptions,
 } from '../compile/ir';
-import { isLiteralArithmetic } from '../compile/ir/arithmetic';
+import { usesEqualsSign } from '../compile/ir/result-operator';
 import { arcTrigNames } from './result-latex';
 import type { PlotData } from '../plot/types';
 
 export interface CalcRowOk {
   ok: true;
-  literalArithmetic?: true;
+  equalsResult?: true;
   latex?: string;
   text?: string;
   stdout?: string;
@@ -217,8 +217,8 @@ export function evaluate(
         const merged = [
           ...r
             .map((row, i) => ({
-              row: row.ok && last.statements[i]?.literalArithmetic
-                ? { ...row, literalArithmetic: true as const }
+              row: row.ok && last.statements[i]?.equalsResult
+                ? { ...row, equalsResult: true as const }
                 : row,
               line: last.statementLines[i],
             }))
@@ -1024,8 +1024,8 @@ export async function interimEvaluate(
           if (isArr(s) && headOf(s) === 'Plot' && (s.length === 2 || s.length === 3))
             return interimPlotRow(s[1], engine, priorDeclared, s[2]);
           const row = evalStatement(s, engine, nextConst);
-          return row?.ok && isLiteralArithmetic(s)
-            ? { ...row, literalArithmetic: true }
+          return row?.ok && usesEqualsSign(s)
+            ? { ...row, equalsResult: true }
             : row;
         } catch {
           // A statement CE can't read shouldn't sink the other rows.

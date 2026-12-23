@@ -249,7 +249,7 @@
         {#each rows as row, i (i)}
           <div class="calc-row" class:updating={i === 0 && pending && !interim}>
             {#if sideBySide && cell.kind === 'math' && !row.stdout && (!row.ok || row.plot === undefined)}
-              <span class="calc-operator">{row.ok && row.literalArithmetic ? '=' : '⇒'}</span>
+              <span class="calc-operator">{row.ok && row.equalsResult ? '=' : '⇒'}</span>
             {/if}
             <div class="calc-row-content">
             {#if row.stdout}

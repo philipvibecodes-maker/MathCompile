@@ -34,7 +34,7 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
       expect.stringContaining('def clean_and_simplify'),
       'x = sp.Symbol("x")',
     ]);
-    expect(prog.statements).toEqual([{ code: F('x + 1') }]);
+    expect(prog.statements).toEqual([{ code: F('x + 1'), equalsResult: true }]);
   });
 
   it.each([
@@ -65,8 +65,8 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
   it('emits per-statement rows for multi-line cells', () => {
     const prog = calc('1+1\\\\ 2+3');
     expect(prog.statements).toEqual([
-      { code: F('1 + 1'), literalArithmetic: true },
-      { code: F('2 + 3'), literalArithmetic: true },
+      { code: F('1 + 1'), equalsResult: true },
+      { code: F('2 + 3'), equalsResult: true },
     ]);
   });
 
@@ -832,7 +832,7 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
     const prog = calc(String.raw`\displaylines{x := y := 5\\ x+y}`);
     expect(prog.statements).toEqual([
       { code: 'y = sp.Integer(5)\nx = y', silent: true, declaration: true },
-      { code: F('x + y') },
+      { code: F('x + y'), equalsResult: true },
     ]);
   });
 
@@ -971,7 +971,7 @@ describe('compileCellForCalc (cell latex -> evaluable SymPy program)', () => {
       '\\displaylines{\\foo\\left(1\\right)\\\\ x+1}',
     );
     expect(prog.statements).toEqual([
-      { code: F('x + 1'), display: undefined, error: undefined },
+      { code: F('x + 1'), equalsResult: true, error: undefined },
     ]);
     expect(prog.issues).toEqual([
       {
@@ -998,10 +998,10 @@ describe('compileCellsForCalc (worksheet cells share one scope)', () => {
       'y = sp.Symbol("y")',
     ]);
     expect(prog.cells[0].statements).toEqual([
-      { code: F('x + 1') },
+      { code: F('x + 1'), equalsResult: true },
     ]);
     expect(prog.cells[1].statements).toEqual([
-      { code: F('y + 2') },
+      { code: F('y + 2'), equalsResult: true },
     ]);
   });
 
@@ -1012,7 +1012,7 @@ describe('compileCellsForCalc (worksheet cells share one scope)', () => {
     expect(prog.cells[0].statements[0].code).toContain('def g(x):\n    return 2 * x');
     expect(prog.cells[1].defs).toEqual([]);
     expect(prog.cells[1].statements).toEqual([
-      { code: F('g(4)') },
+      { code: F('g(4)'), equalsResult: true },
     ]);
   });
 
@@ -1086,7 +1086,7 @@ describe('compileCellsForCalc (worksheet cells share one scope)', () => {
       expect(prog.cells[1].statements).toEqual([
         {
           code: F('sp.Matrix([x * y**2]).jacobian([x, y])'),
-          display: undefined,
+          equalsResult: true,
         },
       ]);
     });
@@ -1099,7 +1099,7 @@ describe('compileCellsForCalc (worksheet cells share one scope)', () => {
       expect(prog.cells[1].statements).toEqual([
         {
           code: F('sp.Matrix([x]).jacobian([x, y, z])'),
-          display: undefined,
+          equalsResult: true,
         },
       ]);
     });
@@ -1111,7 +1111,7 @@ describe('compileCellsForCalc (worksheet cells share one scope)', () => {
       ] as const) {
         const prog = calcAll('x + y', latex);
         expect(prog.cells[1].statements).toEqual([
-          { code: F(expected), display: undefined },
+          { code: F(expected), equalsResult: true },
         ]);
       }
     });
@@ -1121,7 +1121,7 @@ describe('compileCellsForCalc (worksheet cells share one scope)', () => {
       expect(prog.cells[1].statements).toEqual([
         {
           code: F('sp.Matrix([[0, sp.diff(x, y), sp.diff(x, z)]])'),
-          display: undefined,
+          equalsResult: true,
         },
       ]);
     });
@@ -1140,7 +1140,7 @@ describe('compileCellsForCalc (worksheet cells share one scope)', () => {
       expect(prog.cells[1].statements).toEqual([
         {
           code: F('sp.Matrix([f(x)]).jacobian([x, y, z])'),
-          display: undefined,
+          equalsResult: true,
         },
       ]);
       const prog2 = calcAll(
@@ -1150,7 +1150,7 @@ describe('compileCellsForCalc (worksheet cells share one scope)', () => {
       expect(prog2.cells[1].statements).toEqual([
         {
           code: F('sp.Matrix([f(x, y)]).jacobian([x, y, z])'),
-          display: undefined,
+          equalsResult: true,
         },
       ]);
     });
@@ -1158,7 +1158,7 @@ describe('compileCellsForCalc (worksheet cells share one scope)', () => {
     it('applies a lambda-bound name under \\D at its own arity', () => {
       const prog = calcAll('f = x\\mapsto x^2', '\\D f');
       expect(prog.cells[1].statements).toEqual([
-        { code: F('sp.diff(f(x), x)'), display: undefined },
+        { code: F('sp.diff(f(x), x)'), equalsResult: true },
       ]);
     });
 
@@ -1234,7 +1234,7 @@ describe('function applied to a set emits its image', () => {
         code: F(
           'sp.imageset(sp.Lambda(sp.Symbol("a"), f(sp.Symbol("a"))), sp.FiniteSet(1, 2, 3))',
         ),
-        display: undefined,
+        equalsResult: true,
       },
     ]);
   });
@@ -1345,7 +1345,7 @@ describe('function applied to a set emits its image', () => {
 describe('interimEvaluate (Compute Engine fallback while SymPy boots)', () => {
   it('evaluates arithmetic to its latex form', async () => {
     expect(await interimEvaluate('2+2')).toEqual([
-      { ok: true, latex: '4', literalArithmetic: true },
+      { ok: true, latex: '4', equalsResult: true },
     ]);
   });
 
@@ -1413,7 +1413,7 @@ describe('interimEvaluate (Compute Engine fallback while SymPy boots)', () => {
     // Mirrors codegen's statement binding: a = 5 then a+1 → 6, like the
     // real engine's shared worksheet namespace.
     const rows = await interimEvaluate('a = 5\\\\ a+1');
-    expect(rows).toEqual([{ ok: true, latex: '6' }]);
+    expect(rows).toEqual([{ ok: true, latex: '6', equalsResult: true }]);
   });
 
   it.each([
@@ -1464,8 +1464,8 @@ describe('interimEvaluate (Compute Engine fallback while SymPy boots)', () => {
   it('keeps the one-row-per-statement shape of the real engine', async () => {
     const rows = await interimEvaluate('1+1\\\\ 2+3');
     expect(rows).toEqual([
-      { ok: true, latex: '2', literalArithmetic: true },
-      { ok: true, latex: '5', literalArithmetic: true },
+      { ok: true, latex: '2', equalsResult: true },
+      { ok: true, latex: '5', equalsResult: true },
     ]);
   });
 
@@ -1481,8 +1481,8 @@ describe('interimEvaluate (Compute Engine fallback while SymPy boots)', () => {
     // it must still get interim results.
     const rows = await interimEvaluate('1+1\\\\ x+1');
     expect(rows).toEqual([
-      { ok: true, latex: '2', literalArithmetic: true },
-      { ok: true, latex: 'x+1' },
+      { ok: true, latex: '2', equalsResult: true },
+      { ok: true, latex: 'x+1', equalsResult: true },
     ]);
   });
 
@@ -1503,7 +1503,7 @@ describe('interimEvaluate (Compute Engine fallback while SymPy boots)', () => {
     const rows = await interimEvaluate('a=b=c\\\\ a+1');
     expect(rows).toEqual([
       { ok: true, latex: 'a=b=c' },
-      { ok: true, latex: 'a+1' },
+      { ok: true, latex: 'a+1', equalsResult: true },
     ]);
   });
 
@@ -1596,9 +1596,9 @@ describe('interimEvaluate (Compute Engine fallback while SymPy boots)', () => {
 
   it('groups power bases — (2^3)^2 is 64, -2^2 squares the group', async () => {
     expect((await interimEvaluate('\\left(2^3\\right)^2'))[0])
-      .toEqual({ ok: true, latex: '64', literalArithmetic: true });
+      .toEqual({ ok: true, latex: '64', equalsResult: true });
     expect((await interimEvaluate('\\left(-2\\right)^{2}'))[0])
-      .toEqual({ ok: true, latex: '4', literalArithmetic: true });
+      .toEqual({ ok: true, latex: '4', equalsResult: true });
   });
 
   it('evaluates \\log like codegen — base 10', async () => {
@@ -1621,10 +1621,10 @@ describe('interimEvaluate (Compute Engine fallback while SymPy boots)', () => {
     // CE reads the direction superscript — a wrong-sided or two-sided
     // guess would contradict the real engine.
     expect(await interimEvaluate('\\lim_{x\\to 0^{-}}\\frac{1}{x}')).toEqual([
-      { ok: true, latex: '-\\infty' },
+      { ok: true, latex: '-\\infty', equalsResult: true },
     ]);
     expect(await interimEvaluate('\\lim_{x\\to 0^{+}}\\frac{1}{x}')).toEqual([
-      { ok: true, latex: '\\infty' },
+      { ok: true, latex: '\\infty', equalsResult: true },
     ]);
   });
 
@@ -1634,7 +1634,7 @@ describe('interimEvaluate (Compute Engine fallback while SymPy boots)', () => {
     // engine, which flipped earlier cells' +C to +7 in the UI).
     expect(await interimEvaluate('a = 5')).toEqual([]);
     expect(await interimEvaluate('a+1')).toEqual([
-      { ok: true, latex: 'a+1' },
+      { ok: true, latex: 'a+1', equalsResult: true },
     ]);
   });
 
@@ -1970,7 +1970,7 @@ describe('calculator import-* mode (from sympy import *)', () => {
     // mode's sp.symbols('x y').
     expect(prog.prelude).toContain("x, y = symbols('x y')");
     expect(prog.statements).toEqual([
-      { code: F('x + sin(y) + sqrt(2)'), display: undefined },
+      { code: F('x + sin(y) + sqrt(2)'), equalsResult: true },
     ]);
   });
 
@@ -2012,7 +2012,7 @@ describe('calculator import-* mode (from sympy import *)', () => {
       },
     ]);
     expect(prog.cells[1].statements).toEqual([
-      { code: F('a + 1') },
+      { code: F('a + 1'), equalsResult: true },
     ]);
   });
 });
