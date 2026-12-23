@@ -167,9 +167,9 @@
       "desired": "Issue an explicit unsupported-order diagnostic before execution.",
       "notes": "",
       "lastLoaded": {
-        "at": "2026-12-06T06:18:15.713Z",
-        "revision": "385f7c79544bd7d9b367c11e9a7ff88ddcb967da",
-        "branch": "codex/bug-review-workflow",
+        "at": "2026-12-23T07:14:33.349Z",
+        "revision": "816f8dacb3c1ae415dc91bf88e7b2538b395784d",
+        "branch": "main",
         "setup": {
           "cells": [
             {
@@ -181,8 +181,9 @@
           "importAll": true
         }
       },
-      "updatedAt": "2026-12-06T06:19:07.526Z",
-      "priority": "low"
+      "updatedAt": "2026-12-23T07:14:38.352Z",
+      "priority": "low",
+      "humanVerifiedResolved": true
     },
     "CG-14": {
       "status": "reproduced",
@@ -608,9 +609,9 @@
       "desired": "",
       "notes": "",
       "lastLoaded": {
-        "at": "2026-12-06T06:19:12.096Z",
-        "revision": "385f7c79544bd7d9b367c11e9a7ff88ddcb967da",
-        "branch": "codex/bug-review-workflow",
+        "at": "2026-12-23T07:13:00.262Z",
+        "revision": "816f8dacb3c1ae415dc91bf88e7b2538b395784d",
+        "branch": "main",
         "setup": {
           "cells": [
             {
@@ -622,7 +623,8 @@
           "importAll": true
         }
       },
-      "updatedAt": "2026-11-07T05:09:58.876Z"
+      "updatedAt": "2026-12-23T07:14:29.140Z",
+      "humanVerifiedResolved": true
     },
     "CG-18": {
       "priority": "low",
@@ -632,9 +634,9 @@
       "desired": "",
       "notes": "",
       "lastLoaded": {
-        "at": "2026-12-06T06:18:09.753Z",
-        "revision": "385f7c79544bd7d9b367c11e9a7ff88ddcb967da",
-        "branch": "codex/bug-review-workflow",
+        "at": "2026-12-23T07:14:43.455Z",
+        "revision": "816f8dacb3c1ae415dc91bf88e7b2538b395784d",
+        "branch": "main",
         "setup": {
           "cells": [
             {
@@ -742,9 +744,9 @@
       "desired": "",
       "notes": "",
       "lastLoaded": {
-        "at": "2026-12-06T06:19:31.737Z",
-        "revision": "385f7c79544bd7d9b367c11e9a7ff88ddcb967da",
-        "branch": "codex/bug-review-workflow",
+        "at": "2026-12-23T07:14:51.487Z",
+        "revision": "816f8dacb3c1ae415dc91bf88e7b2538b395784d",
+        "branch": "main",
         "setup": {
           "cells": [
             {
@@ -756,7 +758,8 @@
           "importAll": true
         }
       },
-      "updatedAt": "2026-12-06T06:20:16.175Z"
+      "updatedAt": "2026-12-23T07:15:14.297Z",
+      "humanVerifiedResolved": true
     },
     "CG-36": {
       "priority": "low",
@@ -766,9 +769,9 @@
       "desired": "",
       "notes": "",
       "lastLoaded": {
-        "at": "2026-12-06T06:11:43.418Z",
-        "revision": "385f7c79544bd7d9b367c11e9a7ff88ddcb967da",
-        "branch": "codex/bug-review-workflow",
+        "at": "2026-12-23T07:15:19.785Z",
+        "revision": "816f8dacb3c1ae415dc91bf88e7b2538b395784d",
+        "branch": "main",
         "setup": {
           "cells": [
             {
@@ -992,9 +995,9 @@
       "desired": "",
       "notes": "",
       "lastLoaded": {
-        "at": "2026-12-06T06:26:00.858Z",
-        "revision": "385f7c79544bd7d9b367c11e9a7ff88ddcb967da",
-        "branch": "codex/bug-review-workflow",
+        "at": "2026-12-23T06:52:49.962Z",
+        "revision": "3027f2752cc333fcb9513c7e8b0afb43f0b61efb",
+        "branch": "main",
         "setup": {
           "cells": [
             {
@@ -1006,7 +1009,8 @@
           "importAll": true
         }
       },
-      "updatedAt": "2026-11-07T05:19:32.450Z"
+      "updatedAt": "2026-12-23T06:53:04.771Z",
+      "humanVerifiedResolved": true
     },
     "RENDER-05": {
       "priority": "medium",
@@ -1057,9 +1061,9 @@
       "desired": "",
       "notes": "",
       "lastLoaded": {
-        "at": "2026-12-06T06:30:59.484Z",
-        "revision": "385f7c79544bd7d9b367c11e9a7ff88ddcb967da",
-        "branch": "codex/bug-review-workflow",
+        "at": "2026-12-23T07:22:48.431Z",
+        "revision": "816f8dacb3c1ae415dc91bf88e7b2538b395784d",
+        "branch": "main",
         "setup": {
           "cells": [
             {
@@ -1071,7 +1075,8 @@
           "importAll": true
         }
       },
-      "updatedAt": "2026-11-07T05:21:08.016Z"
+      "updatedAt": "2026-12-23T07:23:04.261Z",
+      "humanVerifiedResolved": true
     },
     "RENDER-10": {
       "priority": "high",
@@ -1081,9 +1086,9 @@
       "desired": "",
       "notes": "",
       "lastLoaded": {
-        "at": "2026-12-06T06:32:21.506Z",
-        "revision": "385f7c79544bd7d9b367c11e9a7ff88ddcb967da",
-        "branch": "codex/bug-review-workflow",
+        "at": "2026-12-23T07:22:58.327Z",
+        "revision": "816f8dacb3c1ae415dc91bf88e7b2538b395784d",
+        "branch": "main",
         "setup": {
           "cells": [
             {
@@ -1095,7 +1100,8 @@
           "importAll": true
         }
       },
-      "updatedAt": "2026-12-06T06:32:34.712Z"
+      "updatedAt": "2026-12-23T07:23:08.014Z",
+      "humanVerifiedResolved": true
     },
     "PLOT-01": {
       "priority": "high",
@@ -1105,9 +1111,9 @@
       "desired": "",
       "notes": "",
       "lastLoaded": {
-        "at": "2026-12-06T06:23:49.095Z",
-        "revision": "385f7c79544bd7d9b367c11e9a7ff88ddcb967da",
-        "branch": "codex/bug-review-workflow",
+        "at": "2026-12-23T09:19:48.025Z",
+        "revision": "816f8dacb3c1ae415dc91bf88e7b2538b395784d",
+        "branch": "main",
         "setup": {
           "cells": [
             {
@@ -1298,9 +1304,9 @@
         "importAll": true
       },
       "lastLoaded": {
-        "at": "2026-12-06T06:35:48.285Z",
-        "revision": "385f7c79544bd7d9b367c11e9a7ff88ddcb967da",
-        "branch": "codex/bug-review-workflow",
+        "at": "2026-12-23T07:22:43.478Z",
+        "revision": "816f8dacb3c1ae415dc91bf88e7b2538b395784d",
+        "branch": "main",
         "setup": {
           "cells": [
             {
@@ -1348,9 +1354,9 @@
       "desired": "",
       "notes": "",
       "lastLoaded": {
-        "at": "2026-12-06T06:32:50.325Z",
-        "revision": "385f7c79544bd7d9b367c11e9a7ff88ddcb967da",
-        "branch": "codex/bug-review-workflow",
+        "at": "2026-12-23T07:23:10.839Z",
+        "revision": "816f8dacb3c1ae415dc91bf88e7b2538b395784d",
+        "branch": "main",
         "setup": {
           "cells": [
             {
@@ -1362,7 +1368,8 @@
           "importAll": true
         }
       },
-      "updatedAt": "2026-12-06T06:33:43.460Z"
+      "updatedAt": "2026-12-23T07:23:15.641Z",
+      "humanVerifiedResolved": true
     },
     "RENDER-12": {
       "priority": "high",
@@ -1412,7 +1419,8 @@
       "observed": "",
       "desired": "",
       "notes": "",
-      "updatedAt": "2026-12-06T06:41:12.634Z"
+      "updatedAt": "2026-12-23T09:13:30.334Z",
+      "humanVerifiedResolved": true
     },
     "RENDER-19": {
       "priority": "medium",
@@ -1422,9 +1430,9 @@
       "desired": "",
       "notes": "",
       "lastLoaded": {
-        "at": "2026-12-06T06:41:19.248Z",
-        "revision": "385f7c79544bd7d9b367c11e9a7ff88ddcb967da",
-        "branch": "codex/bug-review-workflow",
+        "at": "2026-12-23T09:13:37.869Z",
+        "revision": "816f8dacb3c1ae415dc91bf88e7b2538b395784d",
+        "branch": "main",
         "setup": {
           "cells": [
             {
@@ -1469,9 +1477,9 @@
       "desired": "",
       "notes": "",
       "lastLoaded": {
-        "at": "2026-12-06T06:42:47.266Z",
-        "revision": "385f7c79544bd7d9b367c11e9a7ff88ddcb967da",
-        "branch": "codex/bug-review-workflow",
+        "at": "2026-12-23T07:24:43.950Z",
+        "revision": "816f8dacb3c1ae415dc91bf88e7b2538b395784d",
+        "branch": "main",
         "setup": {
           "cells": [
             {
@@ -1502,9 +1510,9 @@
       "desired": "",
       "notes": "",
       "lastLoaded": {
-        "at": "2026-12-06T06:44:33.688Z",
-        "revision": "385f7c79544bd7d9b367c11e9a7ff88ddcb967da",
-        "branch": "codex/bug-review-workflow",
+        "at": "2026-12-23T07:25:11.147Z",
+        "revision": "816f8dacb3c1ae415dc91bf88e7b2538b395784d",
+        "branch": "main",
         "setup": {
           "cells": [
             {
@@ -1516,19 +1524,20 @@
           "importAll": true
         }
       },
-      "updatedAt": "2026-12-06T06:44:40.241Z"
+      "updatedAt": "2026-12-23T07:25:44.140Z",
+      "humanVerifiedResolved": true
     },
     "RENDER-25": {
       "priority": "medium",
       "status": "reproduced",
       "behavior": "unspecified",
-      "observed": "",
+      "observed": "Arrow is partially obscured by new value\n",
       "desired": "",
       "notes": "",
       "lastLoaded": {
-        "at": "2026-12-06T06:44:48.076Z",
-        "revision": "385f7c79544bd7d9b367c11e9a7ff88ddcb967da",
-        "branch": "codex/bug-review-workflow",
+        "at": "2026-12-23T07:25:49.675Z",
+        "revision": "816f8dacb3c1ae415dc91bf88e7b2538b395784d",
+        "branch": "main",
         "setup": {
           "cells": [
             {
@@ -1540,7 +1549,7 @@
           "importAll": true
         }
       },
-      "updatedAt": "2026-12-06T06:45:51.314Z"
+      "updatedAt": "2026-12-23T07:27:01.570Z"
     },
     "RENDER-27": {
       "priority": "medium",
@@ -1549,7 +1558,8 @@
       "observed": "",
       "desired": "",
       "notes": "",
-      "updatedAt": "2026-12-06T06:46:43.618Z"
+      "updatedAt": "2026-12-23T07:27:52.211Z",
+      "humanVerifiedResolved": true
     },
     "RENDER-28": {
       "priority": "high",
