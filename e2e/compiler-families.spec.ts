@@ -58,7 +58,7 @@ test('evaluates vector sums, tuple members, and a bound two-dimensional field', 
 test('rejects conflicting initial conditions before solving', async () => {
   test.setTimeout(120_000);
   await evaluate(String.raw`\text{dsolve}\frac{dy}{dx}=y,y(0)=1,y(0)=2`);
-  await expect(page.locator('.calc-issues')).toContainText('incompatible initial conditions');
+  await expect(page.locator('.calc-output')).toContainText('incompatible initial conditions');
 });
 
 test('evaluates callable assignments and keeps the full order of subscript derivatives', async () => {
@@ -92,7 +92,7 @@ test('evaluates concrete-only methods and rejects non-vector field shapes', asyn
   for (const i of [0, 1, 2]) await expect(rows.nth(i)).toHaveText('2');
   await expect(rows.nth(3)).toHaveText('6');
   await expect(rows.nth(4)).toContainText('E');
-  await expect(page.locator('.calc-issues')).toContainText('curl needs a 3-vector field');
+  await expect(page.locator('.calc-output')).toContainText('curl needs a 3-vector field');
 });
 
 test('plots tuple-valued cases as a two-dimensional field', async () => {
@@ -100,7 +100,7 @@ test('plots tuple-valued cases as a two-dimensional field', async () => {
   await evaluate(String.raw`\text{plot}\ \begin{cases}\left(x,y\right)&x<0\\\left(-y,x\right)&x\ \ge0\end{cases}`);
   const plot = page.locator('.js-plotly-plot');
   await expect(plot).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator('.calc-issues .issue-error')).toHaveCount(0);
+  await expect(page.locator('.calc-output .issue-error')).toHaveCount(0);
   const samples = await plot.evaluate((el) => {
     const figure = el as Element & {
       data: { type: string; name: string; x: number[]; y: number[]; u: number[]; v: number[] }[];

@@ -5,7 +5,6 @@
   import PythonField from './components/PythonField.svelte';
   import MarkdownField from './components/MarkdownField.svelte';
   import CalcOutput from './components/CalcOutput.svelte';
-  import CalcIssues from './components/CalcIssues.svelte';
   import CopyButton from './components/CopyButton.svelte';
   import { TARGETS } from './compile/targets';
   import type { TargetId } from './compile/targets';
@@ -635,9 +634,6 @@
                   <MarkdownField {cell} />
                 {:else}
                   <MathField {cell} />
-                {/if}
-                {#if evaluates && cell.kind !== 'markdown'}
-                  <CalcIssues {cell} />
                 {/if}
               </div>
               {#if evaluates && cell.kind !== 'markdown'}

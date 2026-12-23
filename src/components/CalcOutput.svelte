@@ -1,17 +1,16 @@
 <script lang="ts">
   import {
     calcEngine,
-    cellIssues,
     evaluate,
     interimEvaluate,
     type CalcRow,
-    type CalcRowErr,
   } from '../calc/calculator.svelte.ts';
-  import { latexToStatementStrings, type Issue } from '../compile/ir';
+  import { latexToStatementStrings } from '../compile/ir';
   import { mountStaticMath } from '../editor/static-math';
   import { highlightPython } from '../calc/python-highlight';
   import { appStore, type Cell } from '../state/store.svelte';
   import PlotView from '../plot/PlotView.svelte';
+  import CopyButton from './CopyButton.svelte';
 
   // Both evaluation layouts use the worksheet prefix and return one
   // result row per top-level statement. Drop stale responses via seq.
@@ -43,20 +42,6 @@
     clearTimeout(copiedTimer);
     copiedTimer = setTimeout(() => (copied = false), 1200);
   }
-
-  $effect(() => {
-    const issues: Issue[] = rows
-      .filter((r): r is CalcRowErr => !r.ok)
-      .map((r) => ({
-        severity: r.severity ?? 'error',
-        message: r.error,
-        line: r.line,
-      }));
-    cellIssues[cell.id] = issues;
-    return () => {
-      delete cellIssues[cell.id];
-    };
-  });
 
   const statusLabel = $derived(
     calcEngine.status === 'loading'
@@ -255,16 +240,17 @@
                 {/if}
               {:else if !row.ok}
                 <div
-                  aria-hidden="true"
                   class="issue-line issue-{(row.severity ?? 'error') === 'error'
                     ? 'error'
                     : 'note'}"
                 >
                   {#if (row.severity ?? 'error') === 'error'}
-                    <span class="parse-error-icon">!</span>
+                    <span class="parse-error-icon" aria-hidden="true">!</span>
                   {:else}
-                    <span class="note-icon">i</span>
+                    <span class="note-icon" aria-hidden="true">i</span>
                   {/if}
+                  <code class="issue-text">{row.line === undefined ? row.error : `Line ${row.line + 1}: ${row.error}`}</code>
+                  <CopyButton text={row.error} />
                 </div>
               {/if}
             </div>

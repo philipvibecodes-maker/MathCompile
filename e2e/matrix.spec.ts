@@ -52,7 +52,7 @@ test('a new line after a matrix keeps the matrix column spacing', async () => {
   expect(metrics?.padding).not.toBe('1.84px 0px');
 });
 
-test('nested grids keep calculator issues beside their outer source line', async () => {
+test('nested grids keep calculator errors on their outer source line', async () => {
   test.setTimeout(120_000);
   const mf = cell(page);
   const incompatible = String.raw`\begin{pmatrix}1&2\end{pmatrix}+\begin{pmatrix}1\\2\end{pmatrix}`;
@@ -63,17 +63,11 @@ test('nested grids keep calculator issues beside their outer source line', async
   await setValue(mf, String.raw`\displaylines{a=1\\${middle[0]}\\${incompatible}}`);
   await page.locator('.target-select select').selectOption('calculator');
   await expect(page.locator('.engine-chip')).toContainText('SymPy ready', { timeout: 90_000 });
-  const chip = page.locator('.cell-input .calc-issues-inline li').filter({ hasText: 'Matrix size mismatch' });
-  const distanceFromLastRow = () => chip.evaluate((el) => {
-    const grid = el.closest('.cell-input')!.querySelector<HTMLTableElement>(
-      'math-field .mq-root-block > .mq-displaylines > table',
-    )!;
-    const row = grid.rows[grid.rows.length - 1].getBoundingClientRect();
-    const issue = el.getBoundingClientRect();
-    return Math.abs(row.top + row.height / 2 - issue.top - issue.height / 2);
-  });
-  await expect.poll(distanceFromLastRow).toBeLessThan(1);
+  const issue = page.locator('.calc-output .issue-text');
+  await expect(issue).toContainText('Line 3: Matrix size mismatch');
+  await expect(page.locator('.cell-input .issue-text')).toHaveCount(0);
 
   await setValue(mf, String.raw`\displaylines{a=1\\${middle[1]}\\${incompatible}}`);
-  await expect.poll(distanceFromLastRow).toBeLessThan(1);
+  await expect(page.locator('.calc-math .mq-root-block').first()).toHaveText('x+y');
+  await expect(issue).toContainText('Line 3: Matrix size mismatch');
 });

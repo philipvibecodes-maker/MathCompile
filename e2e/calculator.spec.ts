@@ -417,7 +417,7 @@ test('prior cells fold by default in the generating-code block', async () => {
   await expect(code).not.toContainText('def g(x)');
 });
 
-test('a failing statement reports the error in the input column', async () => {
+test('a failing statement reports the error only in the output', async () => {
   test.setTimeout(45_000);
   const mf = cell(0);
   await mf.click();
@@ -434,19 +434,17 @@ test('a failing statement reports the error in the input column', async () => {
   await expect(rows).toHaveCount(2, { timeout: 30_000 });
   await expect(rows.nth(0).locator('.calc-math')).toContainText('4');
   await expect(rows.nth(1).locator('.parse-error-icon')).toBeVisible();
-  const issues = page.locator('.cell-input .calc-issues');
-  await expect(issues).toBeVisible();
-  await expect(issues).toContainText('missing argument');
-  await expect(page.locator('.cell-output')).not.toContainText('missing argument');
+  await expect(rows.nth(1).locator('.issue-text')).toContainText('missing argument');
+  await expect(page.locator('.cell-input')).not.toContainText('missing argument');
 });
 
 test('an incomplete expression keeps generating code available', async () => {
   const mf = cell(0);
   await mf.evaluate((el) => { (el as { value: string }).value = 'x+'; });
   await setTarget('calculator');
-  await expect(page.locator('.cell-input .calc-issues')).toContainText('stray operator');
   const output = page.locator('.calc-output');
-  await expect(output).not.toContainText('stray operator');
+  await expect(output.locator('.issue-text')).toContainText('stray operator');
+  await expect(page.locator('.cell-input')).not.toContainText('stray operator');
   await output.getByLabel('Show generating code').check();
   await expect(output.locator('.calc-code')).toContainText('from sympy import *');
 });
@@ -469,8 +467,8 @@ test('a short answer and an error reserve the same output height', async () => {
   const answerHeight = await height();
 
   await enter('I_2+I_3');
-  await expect(page.locator('.cell-input .calc-issues')).toContainText('Matrix size mismatch');
-  await expect(output).not.toContainText('Matrix size mismatch');
+  await expect(output.locator('.issue-text')).toContainText('Matrix size mismatch');
+  await expect(page.locator('.cell-input')).not.toContainText('Matrix size mismatch');
   expect(await height()).toBe(answerHeight);
   await output.getByLabel('Show generating code').check();
   await expect(output.locator('.calc-code')).toContainText('eye(2) + eye(3)');

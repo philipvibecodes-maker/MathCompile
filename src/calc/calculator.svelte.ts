@@ -14,7 +14,6 @@ import {
   isDiffMark,
   normalizeIR,
   parseCellLatex,
-  type Issue,
   type MathJson,
   type NormalizeOptions,
 } from '../compile/ir';
@@ -71,12 +70,6 @@ export const calcEngine = $state<{
   status: 'idle',
   error: '',
 });
-
-// Issues per cell, published by CalcOutput as evaluation lands — the
-// input column's CalcIssues renders the messages under the field.
-export const cellIssues = $state<
-  Record<number, (Issue & { line?: number })[]>
->({});
 
 type WorkerRow = CalcRowOk | (CalcRowErr & {
   /** Zero-based source location from compiling or executing a Python cell. */
