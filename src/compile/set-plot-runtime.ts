@@ -156,6 +156,7 @@ def _mc_set_figure(value, domain=None):
                 trace = go.Contour(x=axes[0].tolist(), y=axes[1].tolist(),
                     z=values.T.tolist(), name='set', showscale=False,
                     contours=dict(start=0, end=0, size=1, coloring='lines'),
+                    colorscale=[[0, '#3b82f6'], [1, '#3b82f6']],
                     line=dict(color='#3b82f6', width=2))
             else:
                 trace = go.Isosurface(x=grids[0].ravel().tolist(),
@@ -167,6 +168,30 @@ def _mc_set_figure(value, domain=None):
                                   roughness=0.45, fresnel=0.0),
                     lightposition=dict(x=-1400, y=-800, z=3200),
                     showscale=False, name='surf')
+        elif dim == 2:
+            # Constraint contours shade the side violating the supplied
+            # constraint. Invert the relation to fill the requested region.
+            inverse = {'<': '>=', '<=': '>', '>': '<=', '>=': '<'}
+            relation = getattr(predicate, 'rel_op', None)
+            if relation in inverse:
+                values = sample(predicate.lhs - predicate.rhs).astype(float)
+                operation = inverse[relation]
+                closed = relation in ('<=', '>=')
+            else:
+                # Boolean combinations and membership restrictions retain
+                # their sampled semantics, rendered as one filled region.
+                mask = sample(predicate)
+                if mask.dtype.kind != 'b':
+                    raise ValueError('set condition could not be evaluated as a real Boolean predicate')
+                values = np.where(mask, -1.0, 1.0)
+                operation, closed = '>=', False
+            values[~np.isfinite(values)] = np.nan
+            trace = go.Contour(x=axes[0].tolist(), y=axes[1].tolist(),
+                z=values.T.tolist(), name='set', showscale=False,
+                connectgaps=False, hoverongaps=False,
+                contours=dict(type='constraint', operation=operation, value=0),
+                fillcolor='rgba(59,130,246,0.45)',
+                line=dict(color='#3b82f6', width=2 if closed else 0))
         else:
             mask = sample(predicate)
             if mask.dtype.kind != 'b':

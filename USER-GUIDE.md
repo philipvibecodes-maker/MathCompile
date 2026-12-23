@@ -585,7 +585,7 @@ Sets of coordinate points and set-builder regions also work:
 | --- | --- |
 | `\text{plot} \{(1,2),(3,4)\}` | isolated 2-D points |
 | `\text{plot} \{(1,2,3),(4,5,6)\}` | isolated 3-D points |
-| `\text{plot} \{(x,y) : x^2+y^2 < 1\}` | a sampled disk |
+| `\text{plot} \{(x,y) : x^2+y^2 < 1\}` | a filled disk |
 | `\text{plot} \{(x,y) : x^2+y^2 = 1\}` | the circle boundary |
 | `\text{plot} \{(x,y,z) : x^2+y^2+z^2 < 1\}` | a sampled ball |
 | `\text{plot} \{(x,y,z) : x^2+y^2+z^2 = 1\}` | the sphere boundary |
@@ -593,7 +593,10 @@ Sets of coordinate points and set-builder regions also work:
 You can also plot an implicit equation or inequality directly, such as
 `\text{plot} x^2+y^2=1` or `\text{plot} x^2+y^2+z^2<1`.
 Inside a plotted set, parentheses denote coordinates. Points must have
-consistently two or three finite real coordinates. Set regions use a
+consistently two or three finite real coordinates. In 2-D, implicit equations
+use zero-level contours and inequalities use filled constraint contours.
+Strict inequalities omit the boundary stroke; inclusive inequalities draw it.
+Boolean combinations use a sampled mask with a continuous fill. Set regions use a
 finite grid over `[-3,3]` on each axis; narrow features can be missed.
 Use a `for` clause to change the window. Set plots appear once SymPy is
 ready, and Python export includes the NumPy/Plotly plotting program.
