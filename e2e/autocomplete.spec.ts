@@ -82,6 +82,20 @@ test('arrows + Enter accept a command completion', async () => {
   await expect(menu(page)).not.toBeVisible();
 });
 
+test('the symbol picker finds and inserts cancellation commands', async () => {
+  for (const [name, expected] of [
+    ['cancel', '\\cancel{ }'],
+    ['cancelto', '\\cancelto{ }{ }'],
+  ]) {
+    await clearFirstCell(page);
+    await page.keyboard.press('Control+Space');
+    await picker(page).locator('input').fill('cross out');
+    const card = picker(page).locator(`.mc-pick-card[title="${name}"]`);
+    await card.click();
+    await expect.poll(() => cellValue(cell(page, 0))).toBe(expected);
+  }
+});
+
 test('a fuzzy command replaces the typed name and keeps the selected math', async () => {
   await page.keyboard.type('x+1');
   await page.keyboard.press('ControlOrMeta+a');

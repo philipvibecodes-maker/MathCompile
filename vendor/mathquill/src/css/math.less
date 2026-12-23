@@ -457,9 +457,16 @@
 
   .mq-cancelto-expression {
     position: relative;
+    isolation: isolate;
     margin-top: 0.55em;
 
+    > span {
+      position: relative;
+      z-index: 0;
+    }
+
     > svg {
+      z-index: 1;
       pointer-events: none;
       fill: none;
       stroke: currentColor;

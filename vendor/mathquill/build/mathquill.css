@@ -461,9 +461,15 @@
 }
 .mq-math-mode .mq-cancelto-expression {
   position: relative;
+  isolation: isolate;
   margin-top: 0.55em;
 }
+.mq-math-mode .mq-cancelto-expression > span {
+  position: relative;
+  z-index: 0;
+}
 .mq-math-mode .mq-cancelto-expression > svg {
+  z-index: 1;
   pointer-events: none;
   fill: none;
   stroke: currentColor;

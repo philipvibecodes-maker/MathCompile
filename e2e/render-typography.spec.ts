@@ -111,3 +111,27 @@ test('cancel-to places a visible arrow over the expression toward a raised targe
     await expect(field.locator('.mq-cancel-forward')).toHaveCount(1);
   }
 });
+
+test('cancel-to paints its arrow above positioned math in the second argument', async () => {
+  await setLatex('\\cancelto{0}{\\frac{123}{456}}');
+  const expression = firstField().locator('.mq-cancelto-expression');
+  const arrowPaintsLast = await expression.evaluate((el) => {
+    const operand = el.querySelector<HTMLElement>('.mq-fraction')!;
+    const svg = el.querySelector('svg')!;
+    const operandStyle = operand.style.cssText;
+    try {
+      operand.style.position = 'relative';
+      operand.style.zIndex = '2';
+      svg.style.pointerEvents = 'all';
+      const { x, y, width, height } = operand.getBoundingClientRect();
+      const stack = document.elementsFromPoint(x + width / 2, y + height / 2);
+      const arrowIndex = stack.findIndex((node) => svg.contains(node));
+      const operandIndex = stack.findIndex((node) => operand.contains(node));
+      return arrowIndex >= 0 && operandIndex > arrowIndex;
+    } finally {
+      svg.style.removeProperty('pointer-events');
+      operand.style.cssText = operandStyle;
+    }
+  });
+  expect(arrowPaintsLast).toBe(true);
+});
