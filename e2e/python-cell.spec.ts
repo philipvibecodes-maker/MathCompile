@@ -229,7 +229,7 @@ test('python cells evaluate in the calculator — defs stay silent, notes surfac
   // defs are inputs, not results. The malformed-alias note still
   // surfaces (needs the real engine — no interim for python cells).
   const row = page.locator('.expr-row').nth(1);
-  await expect(row.locator('.issue-note')).toContainText(
+  await expect(row.locator('.calc-issues .issue-note')).toContainText(
     'expands to Measurement(0, x)',
     { timeout: 90_000 },
   );
@@ -283,8 +283,9 @@ test('Python stdout is replaced on edit and survives a subsequent error', async 
   await expect(output.getByRole('status')).toHaveText('Updating…');
   await expect(stdout).toHaveJSProperty('textContent', 'second\nthird\n');
   await expect(output.locator('.calc-operator')).toHaveCount(0);
-  await expect(output.locator('.issue-error')).toContainText('stopped');
   const chip = page.locator('.cell-input .calc-issues-inline li').filter({ hasText: 'stopped' });
+  await expect(chip).toBeVisible();
+  await expect(output).not.toContainText('stopped');
   await expect.poll(() => chipDistanceFromPythonLine(chip, 2)).toBeLessThan(1);
   await expect(output.getByRole('status')).toHaveCount(0);
 

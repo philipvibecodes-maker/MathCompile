@@ -12,7 +12,6 @@
   import { highlightPython } from '../calc/python-highlight';
   import { appStore, type Cell } from '../state/store.svelte';
   import PlotView from '../plot/PlotView.svelte';
-  import CopyButton from './CopyButton.svelte';
 
   // Both evaluation layouts use the worksheet prefix and return one
   // result row per top-level statement. Drop stale responses via seq.
@@ -27,7 +26,6 @@
   // True while the shown rows came from the interim engine —
   // they're estimates, so the UI marks them until SymPy rows land.
   let interim = $state(false);
-  let failed = $state('');
   // Per-cell opt-in to the generated-code block at the end of the cell.
   let showCode = $state(false);
   // The exact emitted program executed for this cell, including visible
@@ -46,22 +44,14 @@
     copiedTimer = setTimeout(() => (copied = false), 1200);
   }
 
-  // Issue reporting is split like the python overlay's marker/panel:
-  // the failing row keeps its ! / i severity marker plus a selectable
-  // copyable message here, while the same messages go to cellIssues —
-  // the input column's CalcIssues mounts the panel under the field
-  // once typing has paused.
   $effect(() => {
-    const issues: Issue[] =
-      failed !== ''
-        ? [{ severity: 'error', message: failed }]
-        : rows
-            .filter((r): r is CalcRowErr => !r.ok)
-            .map((r) => ({
-              severity: r.severity ?? 'error',
-              message: r.error,
-              line: r.line,
-            }));
+    const issues: Issue[] = rows
+      .filter((r): r is CalcRowErr => !r.ok)
+      .map((r) => ({
+        severity: r.severity ?? 'error',
+        message: r.error,
+        line: r.line,
+      }));
     cellIssues[cell.id] = issues;
     return () => {
       delete cellIssues[cell.id];
@@ -100,13 +90,10 @@
       rows = [];
       pending = false;
       interim = false;
-      failed = '';
       cellCode = '';
       return;
     }
     pending = true;
-    // A stale error belongs to the old latex — drop it up front.
-    failed = '';
     const timer = setTimeout(() => {
       if (mine !== seq) return;
       // While the engine boots, show CE's instant best-effort
@@ -143,15 +130,13 @@
           cellCode = r.code ?? '';
           pending = false;
           interim = false;
-          failed = '';
         },
         (e) => {
           if (mine !== seq) return;
-          rows = [];
+          rows = [{ ok: false, error: e instanceof Error ? e.message : String(e) }];
           pending = false;
           interim = false;
           cellCode = '';
-          failed = e instanceof Error ? e.message : String(e);
         },
       );
     }, 200);
@@ -231,68 +216,57 @@
 <div
   class="cell-output calc-output"
   class:calc-stacked={!sideBySide}
-  class:empty={rows.length === 0 &&
-    !pending &&
-    failed === '' &&
-    cellCode === ''}
+  class:empty={rows.length === 0 && !pending && cellCode === ''}
 >
   <div class="calc-output-body">
-    {#if failed !== ''}
-      <div class="issue-line issue-error">
-        <span class="parse-error-icon">!</span>
-        <code class="issue-text">{failed}</code>
-        <CopyButton text={failed} />
-      </div>
-    {:else}
-      {#if rows.length > 0}
-        <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to focus the scroll region.) -->
-        <div
-          class="calc-rows"
-          class:pending={pending}
-          role="region"
-          aria-label="Calculator results"
-          tabindex="0"
-        >
+    {#if rows.length > 0}
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to focus the scroll region.) -->
+      <div
+        class="calc-rows"
+        class:pending={pending}
+        role="region"
+        aria-label="Calculator results"
+        tabindex="0"
+      >
         {#each rows as row, i (i)}
           <div class="calc-row" class:updating={i === 0 && pending && !interim}>
             {#if sideBySide && cell.kind === 'math' && !row.stdout && (!row.ok || row.plot === undefined)}
               <span class="calc-operator">{row.ok && row.equalsResult ? '=' : '⇒'}</span>
             {/if}
             <div class="calc-row-content">
-            {#if row.stdout}
-              <pre class="calc-stdout">{row.stdout}</pre>
-            {/if}
-            {#if row.ok && !row.stdout}
-              {#if row.plot !== undefined}
-                <PlotView plot={row.plot} />
-              {:else}
-                <div class="calc-result">
-                  {#if row.latex !== undefined && row.latex !== ''}
-                    <span class="calc-math" use:staticMath={row.latex ?? ''}
-                    ></span>
+              {#if row.stdout}
+                <pre class="calc-stdout">{row.stdout}</pre>
+              {/if}
+              {#if row.ok && !row.stdout}
+                {#if row.plot !== undefined}
+                  <PlotView plot={row.plot} />
+                {:else}
+                  <div class="calc-result">
+                    {#if row.latex !== undefined && row.latex !== ''}
+                      <span class="calc-math" use:staticMath={row.latex ?? ''}
+                      ></span>
+                    {:else}
+                      <code class="calc-text">{row.text ?? ''}</code>
+                    {/if}
+                    {#if row.approx !== undefined}
+                      <span class="calc-approx">≈ {row.approx}</span>
+                    {/if}
+                  </div>
+                {/if}
+              {:else if !row.ok}
+                <div
+                  aria-hidden="true"
+                  class="issue-line issue-{(row.severity ?? 'error') === 'error'
+                    ? 'error'
+                    : 'note'}"
+                >
+                  {#if (row.severity ?? 'error') === 'error'}
+                    <span class="parse-error-icon">!</span>
                   {:else}
-                    <code class="calc-text">{row.text ?? ''}</code>
-                  {/if}
-                  {#if row.approx !== undefined}
-                    <span class="calc-approx">≈ {row.approx}</span>
+                    <span class="note-icon">i</span>
                   {/if}
                 </div>
               {/if}
-            {:else if !row.ok}
-              <div
-                class="issue-line issue-{(row.severity ?? 'error') === 'error'
-                  ? 'error'
-                  : 'note'}"
-              >
-                {#if (row.severity ?? 'error') === 'error'}
-                  <span class="parse-error-icon">!</span>
-                {:else}
-                  <span class="note-icon">i</span>
-                {/if}
-                <code class="issue-text">{row.error}</code>
-                <CopyButton text={row.error} />
-              </div>
-            {/if}
             </div>
             {#if i === 0 && pending && !interim}
               <span class="calc-stale" role="status">Updating…</span>
@@ -306,16 +280,14 @@
             >estimate · SymPy still loading</span
           >
         {/if}
-        </div>
-      {/if}
-      {#if pending && rows.length === 0}
-        <!-- Empty cells and complete-but-empty results render nothing — a
-             bare '…' reads as "still evaluating" forever. -->
-        <span class="calc-status">{statusLabel}</span>
-      {/if}
+      </div>
+    {:else if pending}
+      <!-- Empty cells and complete-but-empty results render nothing — a
+           bare '…' reads as "still evaluating" forever. -->
+      <span class="calc-status">{statusLabel}</span>
     {/if}
   </div>
-  {#if cellCode !== '' && failed === ''}
+  {#if cellCode !== ''}
     <div class="calc-code-toggle">
       <label>
         <input type="checkbox" bind:checked={showCode} />
@@ -339,8 +311,7 @@
           <circle cx="12" cy="7.5" r="0.75" fill="currentColor" />
         </svg>
         <span class="info-tip" role="tooltip" aria-hidden="true">
-          The Python program MathCompile generated and ran through SymPy
-          to produce this cell's results.
+          The Python program MathCompile generated for this cell.
         </span>
       </button>
     </div>

@@ -417,10 +417,6 @@ test('prior cells fold by default in the generating-code block', async () => {
   await expect(code).not.toContainText('def g(x)');
 });
 
-// The calculator reports issues like the python target's overlay, but
-// in the input column: the message panel mounts under the math-field —
-// in flow, so it never covers the field's other input lines — while
-// the failing statement's output row keeps just its ! marker.
 test('a failing statement reports the error in the input column', async () => {
   test.setTimeout(45_000);
   const mf = cell(0);
@@ -441,7 +437,18 @@ test('a failing statement reports the error in the input column', async () => {
   const issues = page.locator('.cell-input .calc-issues');
   await expect(issues).toBeVisible();
   await expect(issues).toContainText('missing argument');
-  await expect(page.locator('.cell-output .calc-issues')).toHaveCount(0);
+  await expect(page.locator('.cell-output')).not.toContainText('missing argument');
+});
+
+test('an incomplete expression keeps generating code available', async () => {
+  const mf = cell(0);
+  await mf.evaluate((el) => { (el as { value: string }).value = 'x+'; });
+  await setTarget('calculator');
+  await expect(page.locator('.cell-input .calc-issues')).toContainText('stray operator');
+  const output = page.locator('.calc-output');
+  await expect(output).not.toContainText('stray operator');
+  await output.getByLabel('Show generating code').check();
+  await expect(output.locator('.calc-code')).toContainText('from sympy import *');
 });
 
 test('a short answer and an error reserve the same output height', async () => {
@@ -462,8 +469,11 @@ test('a short answer and an error reserve the same output height', async () => {
   const answerHeight = await height();
 
   await enter('I_2+I_3');
-  await expect(output.locator('.issue-error')).toBeVisible();
+  await expect(page.locator('.cell-input .calc-issues')).toContainText('Matrix size mismatch');
+  await expect(output).not.toContainText('Matrix size mismatch');
   expect(await height()).toBe(answerHeight);
+  await output.getByLabel('Show generating code').check();
+  await expect(output.locator('.calc-code')).toContainText('eye(2) + eye(3)');
 
   await enter('2+2');
   await expect(output.locator('.calc-math .mq-root-block')).toHaveText('4');

@@ -202,16 +202,18 @@ export function evaluate(
         line: i.line ?? last.errorLine,
       }) as CalcRowErr,
   );
-  if (last.statements.length === 0)
-    // Uncompileable cells show their issues; a cell with none at all
-    // (empty, or only notes) shows nothing.
-    return Promise.resolve({ rows: issueRows });
+  if (last.statements.length === 0) {
+    return Promise.resolve({
+      rows: issueRows,
+      code: issueRows.length > 0 ? shownPrograms(prog).code : undefined,
+    });
+  }
   // A multi-statement cell keeps its good rows when a sibling statement
   // is broken — and issue rows interleave at their own input line, not
   // at the bottom of the output.
   const w = ensureWorker();
   const id = nextId++;
-  return new Promise<CalcResult>((resolve, reject) => {
+  return new Promise<CalcResult>((resolve) => {
     pending.set(id, {
       resolve: (r) => {
         clearTimeout(timer);
@@ -253,7 +255,10 @@ export function evaluate(
       },
       reject: (e) => {
         clearTimeout(timer);
-        reject(e);
+        resolve({
+          rows: [...issueRows, { ok: false, error: e.message }],
+          code: shownPrograms(prog).code,
+        });
       },
     });
     // A hung SymPy call (pathological simplify/integrate) would block

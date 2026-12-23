@@ -1468,7 +1468,6 @@ body {
 /* Reserve the same space for a short result, an error, or an evaluation
    status. Tall math and wrapped diagnostics can still grow naturally. */
 .calc-row,
-.calc-output-body > .issue-line,
 .calc-output-body > .calc-status {
   min-height: var(--calc-line-min-height);
 }
