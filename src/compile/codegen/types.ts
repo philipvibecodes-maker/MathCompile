@@ -68,6 +68,8 @@ export interface CalcStatement {
   silent?: boolean;
   /** A membership query shows an unknown result if SymPy cannot decide it. */
   membershipTest?: true;
+  /** Display this evaluated expression with an equals sign. */
+  equalsResult?: true;
   /** Silent math declarations still participate in the math-only snapshot cache. */
   declaration?: boolean;
   /** Set when the statement itself failed to emit — reported as an

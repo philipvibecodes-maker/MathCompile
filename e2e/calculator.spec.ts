@@ -129,19 +129,137 @@ test('calculator renders an approximate value for irrationals', async () => {
 });
 
 test('calculator evaluates each statement row of a multi-line cell', async () => {
-  await setTarget('calculator');
-
   const mf = cell(0);
   await mf.click();
   await mf.pressSequentially('1+1', { delay: 40 });
   await page.keyboard.press('Enter');
   await mf.pressSequentially('2+3', { delay: 40 });
+  await setTarget('calculator');
 
   // Two \\ rows compile to two statements — one result row each.
   const rows = page.locator('.calc-row');
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText('2');
   await expect(rows.nth(1)).toContainText('5');
+});
+
+test('Worksheet restores stacked results and multiline math editing', async () => {
+  await setTarget('worksheet');
+  await expect(page.locator('.engine-chip')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+  const mf = cell(0);
+  await mf.click();
+  await page.keyboard.type('2+2');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('2+3');
+  await expect(page.locator('math-field')).toHaveCount(1);
+  await expect(mf.locator('.mq-editable-field .mq-displaylines tr')).toHaveCount(2);
+
+  const answers = page.locator('.calc-row .calc-math .mq-root-block');
+  await expect(answers).toHaveText(['4', '5']);
+  await expect(page.locator('.calc-operator')).toHaveCount(0);
+  const inputBox = (await mf.boundingBox())!;
+  const answerBox = (await answers.first().boundingBox())!;
+  expect(answerBox.y).toBeGreaterThanOrEqual(inputBox.y + inputBox.height);
+
+  await page.keyboard.press('Shift+Enter');
+  await expect(page.locator('math-field')).toHaveCount(2);
+  await expect.poll(() => page.evaluate(
+    () => JSON.parse(localStorage.getItem('mathcompile-prefs') ?? '{}').target,
+  )).toBe('worksheet');
+});
+
+test('Enter opens and focuses the next calculator input', async () => {
+  await setTarget('calculator');
+  const first = cell(0);
+  await first.click();
+  await page.keyboard.type('1+1');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('math-field')).toHaveCount(2);
+  await expect.poll(() => cell(1).evaluate(
+    (el) => el.contains(document.activeElement),
+  )).toBe(true);
+  await page.keyboard.type('2+3');
+  await expect.poll(() => first.evaluate((el) => (el as { value: string }).value)).toBe('1+1');
+  await expect.poll(() => cell(1).evaluate((el) => (el as { value: string }).value)).toBe('2+3');
+});
+
+test('Enter accepts a command and adds matrix rows inside the calculator input', async () => {
+  await setTarget('calculator');
+  const mf = cell(0);
+  await mf.click();
+  await page.keyboard.type('\\frac');
+  await page.keyboard.press('Enter');
+  await expect(mf.locator('.mq-editable-field .mq-fraction')).toBeVisible();
+  await expect(page.locator('math-field')).toHaveCount(1);
+
+  await mf.evaluate((el) => {
+    (el as { value: string }).value = String.raw`\begin{pmatrix}a&b\\c&d\end{pmatrix}`;
+  });
+  const matrixRows = mf.locator('.mq-editable-field .mq-matrix > table > tr');
+  await matrixRows.first().locator('td').first().click();
+  await page.keyboard.press('Enter');
+  await expect(matrixRows).toHaveCount(3);
+  await expect(page.locator('math-field')).toHaveCount(1);
+});
+
+test('right-hand answers follow each expression and use its result operator', async () => {
+  test.setTimeout(120_000);
+  await setTarget('calculator');
+  await cell(0).evaluate((el) => {
+    (el as { value: string }).value = '1+1';
+  });
+  await page.locator('.add-expr').click();
+  await cell(1).evaluate((el) => {
+    (el as { value: string }).value = String.raw`\text{solve} x^2-15x+56=0`;
+  });
+
+  const operators = page.locator('.calc-operator');
+  await expect(operators).toHaveText(['=', '⇒'], { timeout: 90_000 });
+  const positions = await page.locator('.calc-row-content').evaluateAll((answers) =>
+    answers.map((answer) => {
+      const input = answer.closest('.expr-row')!.querySelector('math-field')!;
+      const operator = answer.parentElement!.querySelector('.calc-operator')!;
+      const answerBox = answer.getBoundingClientRect();
+      const operatorBox = operator.getBoundingClientRect();
+      return {
+        left: answerBox.left,
+        beforeOperator: operatorBox.left - input.getBoundingClientRect().right,
+        afterOperator: answerBox.left - operatorBox.right,
+      };
+    }),
+  );
+  for (const { beforeOperator, afterOperator } of positions) {
+    expect(beforeOperator).toBeGreaterThanOrEqual(20);
+    expect(afterOperator).toBeGreaterThanOrEqual(12);
+  }
+  expect(positions[1].left).toBeGreaterThan(positions[0].left + 20);
+});
+
+test('a tall formula, operator, and answer share a vertical center', async () => {
+  test.setTimeout(45_000);
+  await setTarget('calculator');
+  await cell(0).evaluate((el) => {
+    (el as { value: string }).value = String.raw`\sum_{i=1}^{n} i`;
+  });
+
+  await expect(page.locator('.calc-code-toggle')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.calc-operator')).toHaveText('=');
+  const alignment = await page.locator('.calc-side').first().evaluate((row) => {
+    const center = (selector: string) => {
+      const box = row.querySelector(selector)!.getBoundingClientRect();
+      return box.y + box.height / 2;
+    };
+    return {
+      input: center('math-field .mq-root-block'),
+      operator: center('.calc-operator'),
+      operatorFontSize: parseFloat(getComputedStyle(row.querySelector('.calc-operator')!).fontSize),
+      answer: center('.calc-row-content'),
+    };
+  });
+  expect(alignment.operatorFontSize).toBeGreaterThanOrEqual(24);
+  expect(Math.abs(alignment.input - alignment.operator)).toBeLessThanOrEqual(3);
+  expect(Math.abs(alignment.answer - alignment.operator)).toBeLessThanOrEqual(1);
 });
 
 // Cells evaluate sequentially in worksheet order: a name bound by a
@@ -304,8 +422,7 @@ test('prior cells fold by default in the generating-code block', async () => {
 // in flow, so it never covers the field's other input lines — while
 // the failing statement's output row keeps just its ! marker.
 test('a failing statement reports the error in the input column', async () => {
-  await setTarget('calculator');
-
+  test.setTimeout(45_000);
   const mf = cell(0);
   await mf.click();
   await mf.pressSequentially('2+2', { delay: 40 });
@@ -315,9 +432,10 @@ test('a failing statement reports the error in the input column', async () => {
   // the caret in the lower bound); the upper bound stays empty.
   await page.keyboard.press('Enter');
   await mf.pressSequentially('i=0', { delay: 40 });
+  await setTarget('calculator');
 
   const rows = page.locator('.calc-row');
-  await expect(rows).toHaveCount(2);
+  await expect(rows).toHaveCount(2, { timeout: 30_000 });
   await expect(rows.nth(0).locator('.calc-math')).toContainText('4');
   await expect(rows.nth(1).locator('.parse-error-icon')).toBeVisible();
   const issues = page.locator('.cell-input .calc-issues');
@@ -333,7 +451,9 @@ test('a short answer and an error reserve the same output height', async () => {
   const output = page.locator('.calc-output').first();
   const enter = (latex: string) =>
     mf.evaluate((el, value) => { (el as { value: string }).value = value; }, latex);
-  const height = () => output.evaluate((el) => el.getBoundingClientRect().height);
+  const height = () => output.locator('.calc-output-body').evaluate(
+    (el) => el.getBoundingClientRect().height,
+  );
 
   await enter('2+2');
   await expect(page.locator('.engine-chip')).toContainText('SymPy ready', { timeout: 90_000 });
@@ -414,6 +534,7 @@ test('evaluation bar computes the substitution difference', async () => {
 });
 
 test('show generating code toggle reveals the cell program in one block', async () => {
+  test.setTimeout(120_000);
   await setTarget('calculator');
 
   const mf = cell(0);
@@ -427,10 +548,9 @@ test('show generating code toggle reveals the cell program in one block', async 
   // text check while the engine boots but carries no code block.
   const calcRows = page.locator('.calc-rows').first();
   await expect(calcRows).toBeAttached();
-  await expect(calcRows).not.toHaveClass(/pending/);
+  await expect(calcRows).not.toHaveClass(/pending/, { timeout: 90_000 });
   await expect(page.locator('.calc-code')).toHaveCount(0);
 
-  // The toggle stays in the output cell’s top-right corner.
   const output0 = page.locator('.calc-output').first();
   const toggle = output0.getByLabel('Show generating code');
   await expect(toggle).toBeVisible();
@@ -445,11 +565,27 @@ test('show generating code toggle reveals the cell program in one block', async 
   await expect(code).toContainText('_mc_display_value = clean_and_simplify(');
   await expect(code.locator('.tok-call').first()).toBeAttached();
   await expect(code.locator('.tok-str').first()).toBeAttached();
-  const answerBox = await calcRows.boundingBox();
-  const toggleBox = await toggle.boundingBox();
-  const codeBox = await code.boundingBox();
-  expect(toggleBox!.y).toBeLessThan(answerBox!.y + answerBox!.height);
-  expect(codeBox!.y).toBeGreaterThanOrEqual(answerBox!.y + answerBox!.height);
+  const layout = await code.evaluate((el) => {
+    const surface = el.closest('.calc-side')!;
+    const bounds = (selector: string) =>
+      surface.querySelector(selector)!.getBoundingClientRect();
+    const answer = bounds('.calc-row-content');
+    const toggle = bounds('.calc-code-toggle');
+    const code = el.getBoundingClientRect();
+    const row = surface.getBoundingClientRect();
+    return {
+      toggleInset: toggle.left - row.left,
+      toggleBelowInputAndAnswer: toggle.top >= Math.max(bounds('.cell-input').bottom, answer.bottom),
+      codeBelowToggle: code.top >= toggle.bottom,
+      codeLeftInset: code.left - row.left,
+      codeRightInset: row.right - code.right,
+    };
+  });
+  expect(layout.toggleInset).toBeLessThanOrEqual(10);
+  expect(layout.toggleBelowInputAndAnswer).toBe(true);
+  expect(layout.codeBelowToggle).toBe(true);
+  expect(layout.codeLeftInset).toBeLessThanOrEqual(10);
+  expect(layout.codeRightInset).toBeLessThanOrEqual(10);
 
   // A second cell's output is unaffected — the toggle is per cell.
   await page.locator('.add-expr').click();

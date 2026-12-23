@@ -270,6 +270,7 @@ test('Python stdout is replaced on edit and survives a subsequent error', async 
   await pyInput(page).fill('print("second")\nprint("third")\nraise ValueError("stopped")');
   await expect(output.getByRole('status')).toHaveText('Updating…');
   await expect(stdout).toHaveJSProperty('textContent', 'second\nthird\n');
+  await expect(output.locator('.calc-operator')).toHaveCount(0);
   await expect(output.locator('.issue-error')).toContainText('stopped');
   await expect(output.getByRole('status')).toHaveCount(0);
 

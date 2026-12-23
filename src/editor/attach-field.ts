@@ -13,8 +13,9 @@ import { SMART_AUTO_COMMANDS } from './smart-commands';
 
 export interface FieldCallbacks {
   onChange: (latex: string) => void;
-  // Shift+Enter (new-cell event): create a new cell below the current one.
+  // Create a new cell below the current one on the new-cell event.
   onNewCell?: () => void;
+  enterAddsCell?: () => boolean;
   // Caret hit the top/bottom edge of the field: hop to the adjacent cell.
   onMoveOut?: (direction: 'up' | 'down') => void;
   // Backspace/Delete pressed while the field holds only a blank line.
@@ -62,6 +63,7 @@ export function attachField(
   el: MathFieldElement,
   cb: FieldCallbacks,
 ): FieldHandle {
+  el.enterAddsCell = cb.enterAddsCell;
   const reportContext = () =>
     cb.onCaretContext?.(readHelpContext(el));
   const handleInput = () => {

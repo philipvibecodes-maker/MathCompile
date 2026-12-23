@@ -14,12 +14,13 @@
   import PlotView from '../plot/PlotView.svelte';
   import CopyButton from './CopyButton.svelte';
 
-  // Per-cell SymPy output for the calculator target. Edits are debounced,
-  // then the cell evaluates through the codegen pipeline in the context
-  // of every cell above it — one result row per top-level statement;
-  // stale responses are dropped via the seq guard. Mounted only while
-  // target === 'calculator'.
-  let { cell, index }: { cell: Cell; index: number } = $props();
+  // Both evaluation layouts use the worksheet prefix and return one
+  // result row per top-level statement. Drop stale responses via seq.
+  let { cell, index, sideBySide }: {
+    cell: Cell;
+    index: number;
+    sideBySide: boolean;
+  } = $props();
 
   let rows = $state<CalcRow[]>([]);
   let pending = $state(false);
@@ -229,12 +230,85 @@
 
 <div
   class="cell-output calc-output"
+  class:calc-stacked={!sideBySide}
   class:empty={rows.length === 0 &&
     !pending &&
     failed === '' &&
     cellCode === ''}
 >
-  {#if cellCode !== ''}
+  <div class="calc-output-body">
+    {#if failed !== ''}
+      <div class="issue-line issue-error">
+        <span class="parse-error-icon">!</span>
+        <code class="issue-text">{failed}</code>
+        <CopyButton text={failed} />
+      </div>
+    {:else}
+      {#if rows.length > 0}
+        <div class="calc-rows" class:pending={pending}>
+        {#each rows as row, i (i)}
+          <div class="calc-row" class:updating={i === 0 && pending && !interim}>
+            {#if sideBySide && cell.kind === 'math' && !row.stdout && (!row.ok || row.plot === undefined)}
+              <span class="calc-operator">{row.ok && row.equalsResult ? '=' : '⇒'}</span>
+            {/if}
+            <div class="calc-row-content">
+            {#if row.stdout}
+              <pre class="calc-stdout">{row.stdout}</pre>
+            {/if}
+            {#if row.ok && !row.stdout}
+              {#if row.plot !== undefined}
+                <PlotView plot={row.plot} />
+              {:else}
+                <div class="calc-result">
+                  {#if row.latex !== undefined && row.latex !== ''}
+                    <span class="calc-math" use:staticMath={row.latex ?? ''}
+                    ></span>
+                  {:else}
+                    <code class="calc-text">{row.text ?? ''}</code>
+                  {/if}
+                  {#if row.approx !== undefined}
+                    <span class="calc-approx">≈ {row.approx}</span>
+                  {/if}
+                </div>
+              {/if}
+            {:else if !row.ok}
+              <div
+                class="issue-line issue-{(row.severity ?? 'error') === 'error'
+                  ? 'error'
+                  : 'note'}"
+              >
+                {#if (row.severity ?? 'error') === 'error'}
+                  <span class="parse-error-icon">!</span>
+                {:else}
+                  <span class="note-icon">i</span>
+                {/if}
+                <code class="issue-text">{row.error}</code>
+                <CopyButton text={row.error} />
+              </div>
+            {/if}
+            </div>
+            {#if i === 0 && pending && !interim}
+              <span class="calc-stale" role="status">Updating…</span>
+            {/if}
+          </div>
+        {/each}
+        {#if interim}
+          <span
+            class="calc-interim"
+            title="Estimate from the interim engine (Compute Engine) — replaced by the SymPy result once the engine finishes loading."
+            >estimate · SymPy still loading</span
+          >
+        {/if}
+        </div>
+      {/if}
+      {#if pending && rows.length === 0}
+        <!-- Empty cells and complete-but-empty results render nothing — a
+             bare '…' reads as "still evaluating" forever. -->
+        <span class="calc-status">{statusLabel}</span>
+      {/if}
+    {/if}
+  </div>
+  {#if cellCode !== '' && failed === ''}
     <div class="calc-code-toggle">
       <label>
         <input type="checkbox" bind:checked={showCode} />
@@ -264,140 +338,73 @@
       </button>
     </div>
   {/if}
-  {#if failed !== ''}
-    <div class="issue-line issue-error">
-      <span class="parse-error-icon">!</span>
-      <code class="issue-text">{failed}</code>
-      <CopyButton text={failed} />
-    </div>
-  {:else}
-    {#if rows.length > 0}
-      <div class="calc-rows" class:pending={pending}>
-      {#each rows as row, i (i)}
-        <div class="calc-row" class:updating={i === 0 && pending && !interim}>
-          <div class="calc-row-content">
-          {#if row.stdout}
-            <pre class="calc-stdout">{row.stdout}</pre>
-          {/if}
-          {#if row.ok && !row.stdout}
-            {#if row.plot !== undefined}
-              <PlotView plot={row.plot} />
-            {:else}
-              <div class="calc-result">
-                {#if row.latex !== undefined && row.latex !== ''}
-                  <span class="calc-math" use:staticMath={row.latex ?? ''}
-                  ></span>
-                {:else}
-                  <code class="calc-text">{row.text ?? ''}</code>
-                {/if}
-                {#if row.approx !== undefined}
-                  <span class="calc-approx">≈ {row.approx}</span>
-                {/if}
-              </div>
-            {/if}
-          {:else if !row.ok}
-            <div
-              class="issue-line issue-{(row.severity ?? 'error') === 'error'
-                ? 'error'
-                : 'note'}"
-            >
-              {#if (row.severity ?? 'error') === 'error'}
-                <span class="parse-error-icon">!</span>
-              {:else}
-                <span class="note-icon">i</span>
-              {/if}
-              <code class="issue-text">{row.error}</code>
-              <CopyButton text={row.error} />
-            </div>
-          {/if}
-          </div>
-          {#if i === 0 && pending && !interim}
-            <span class="calc-stale" role="status">Updating…</span>
-          {/if}
-        </div>
-      {/each}
-      {#if interim}
-        <span
-          class="calc-interim"
-          title="Estimate from the interim engine (Compute Engine) — replaced by the SymPy result once the engine finishes loading."
-          >estimate · SymPy still loading</span
-        >
-      {/if}
-      </div>
-    {/if}
-    {#if showCode && cellCode !== ''}
-        {#if codeSplit}
-          <pre class="calc-code has-fold"><button
+  {#if showCode && cellCode !== ''}
+      {#if codeSplit}
+        <pre class="calc-code has-fold"><button
+            type="button"
+            class="code-copy"
+            title="Copy the code that generates this cell's results"
+            onclick={() => copyGeneratingCode(shownCode)}
+            >{copied ? 'Copied' : 'Copy generating code'}</button
+          ><code
+            >{#each highlightPython(codeSplit.head) as tok, j (j)}<span
+                class={tok.cls ? `tok-${tok.cls}` : undefined}
+                >{tok.text}</span
+              >{/each}{codeSplit.head === '' ? '' : '\n'}<button
               type="button"
-              class="code-copy"
-              title="Copy the code that generates this cell's results"
-              onclick={() => copyGeneratingCode(shownCode)}
-              >{copied ? 'Copied' : 'Copy generating code'}</button
-            ><code
-              >{#each highlightPython(codeSplit.head) as tok, j (j)}<span
+              class="code-fold"
+              title="Toggle the clean_and_simplify helper definitions"
+              aria-expanded={showHelpers}
+              onclick={() => (showHelpers = !showHelpers)}
+              >{showHelpers ? '▾' : '▸'}</button
+            ><span class="code-helper">{#each highlightPython(
+                codeSplit.sig,
+              ) as tok, j (j)}<span
                   class={tok.cls ? `tok-${tok.cls}` : undefined}
                   >{tok.text}</span
-                >{/each}{codeSplit.head === '' ? '' : '\n'}<button
-                type="button"
-                class="code-fold"
-                title="Toggle the clean_and_simplify helper definitions"
-                aria-expanded={showHelpers}
-                onclick={() => (showHelpers = !showHelpers)}
-                >{showHelpers ? '▾' : '▸'}</button
-              ><span class="code-helper">{#each highlightPython(
-                  codeSplit.sig,
+                >{/each}</span
+            >{#if !showHelpers}<span
+                class="code-elide"> ⋯</span>{/if}{'\n'}{#if showHelpers}{#each highlightPython(
+                  codeSplit.body + '\n',
                 ) as tok, j (j)}<span
-                    class={tok.cls ? `tok-${tok.cls}` : undefined}
-                    >{tok.text}</span
-                  >{/each}</span
-              >{#if !showHelpers}<span
-                  class="code-elide"> ⋯</span>{/if}{'\n'}{#if showHelpers}{#each highlightPython(
-                    codeSplit.body + '\n',
-                  ) as tok, j (j)}<span
-                    class={tok.cls ? `tok-${tok.cls}` : undefined}
-                    >{tok.text}</span
-                  >{/each}{/if}{#each codeSections as sec, s (s)}{#if s <
-                    codeSections.length - 1 && sec.body.trim() !== ''}<button
-                    type="button"
-                    class="code-fold"
-                    title="Toggle this cell's code"
-                    aria-expanded={!!openCells[s]}
-                    onclick={() => (openCells[s] = !openCells[s])}
-                    >{openCells[s] ? '▾' : '▸'}</button
-                  >{/if}{#each highlightPython(
-                    sec.marker,
-                  ) as tok, j (j)}<span
-                    class={tok.cls ? `tok-${tok.cls}` : undefined}
-                    >{tok.text}</span
-                  >{/each}{#if s === codeSections.length - 1 || openCells[s]}{#if sec.marker !==
-                      '' && sec.body !== ''}{'\n'}{/if}{#each highlightPython(
-                      sec.body,
-                    ) as tok, j (j)}<span
-                      class={tok.cls ? `tok-${tok.cls}` : undefined}
-                      >{tok.text}</span
-                    >{/each}{:else if sec.body !== ''}<span
-                    class="code-elide"> ⋯</span>{/if}{#if s <
-                  codeSections.length - 1}{'\n'}{/if}{/each}</code
-            ></pre>
-        {:else}
-          <pre class="calc-code"><button
-              type="button"
-              class="code-copy"
-              title="Copy the code that generates this cell's results"
-              onclick={() => copyGeneratingCode(shownCode)}
-              >{copied ? 'Copied' : 'Copy generating code'}</button
-            ><code
-              >{#each highlightPython(shownCode) as tok, j (j)}<span
                   class={tok.cls ? `tok-${tok.cls}` : undefined}
                   >{tok.text}</span
-                >{/each}</code
-            ></pre>
-        {/if}
-    {/if}
-    {#if pending && rows.length === 0}
-      <!-- Empty cells and complete-but-empty results render nothing — a
-           bare '…' reads as "still evaluating" forever. -->
-      <span class="calc-status">{statusLabel}</span>
-    {/if}
+                >{/each}{/if}{#each codeSections as sec, s (s)}{#if s <
+                  codeSections.length - 1 && sec.body.trim() !== ''}<button
+                  type="button"
+                  class="code-fold"
+                  title="Toggle this cell's code"
+                  aria-expanded={!!openCells[s]}
+                  onclick={() => (openCells[s] = !openCells[s])}
+                  >{openCells[s] ? '▾' : '▸'}</button
+                >{/if}{#each highlightPython(
+                  sec.marker,
+                ) as tok, j (j)}<span
+                  class={tok.cls ? `tok-${tok.cls}` : undefined}
+                  >{tok.text}</span
+                >{/each}{#if s === codeSections.length - 1 || openCells[s]}{#if sec.marker !==
+                    '' && sec.body !== ''}{'\n'}{/if}{#each highlightPython(
+                    sec.body,
+                  ) as tok, j (j)}<span
+                    class={tok.cls ? `tok-${tok.cls}` : undefined}
+                    >{tok.text}</span
+                  >{/each}{:else if sec.body !== ''}<span
+                  class="code-elide"> ⋯</span>{/if}{#if s <
+                codeSections.length - 1}{'\n'}{/if}{/each}</code
+          ></pre>
+      {:else}
+        <pre class="calc-code"><button
+            type="button"
+            class="code-copy"
+            title="Copy the code that generates this cell's results"
+            onclick={() => copyGeneratingCode(shownCode)}
+            >{copied ? 'Copied' : 'Copy generating code'}</button
+          ><code
+            >{#each highlightPython(shownCode) as tok, j (j)}<span
+                class={tok.cls ? `tok-${tok.cls}` : undefined}
+                >{tok.text}</span
+              >{/each}</code
+          ></pre>
+      {/if}
   {/if}
 </div>

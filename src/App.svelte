@@ -25,6 +25,8 @@
   const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent);
   const userGuidePdf = `${import.meta.env.BASE_URL}user-guide.pdf`;
   let commands = $derived(buildCommands(appStore));
+  const sideBySide = $derived(appStore.target === 'calculator');
+  const evaluates = $derived(sideBySide || appStore.target === 'worksheet');
 
   // Animation knobs live on the store (persisted prefs) so the settings
   // menu applies to every output target; fadeMs is also exported as
@@ -313,7 +315,7 @@
   <div class="main">
     <section
       class="expr-panel"
-      class:two-col={appStore.target !== 'calculator'}
+      class:two-col={!evaluates}
       style:--output-w={`${outputPct}%`}
     >
       <div class="col-headers">
@@ -354,7 +356,7 @@
           </div>
         </div>
         <div class="col-output-head">
-          {#if appStore.target === 'calculator'}
+          {#if evaluates}
             <!-- Persistent inline chip — swaps its label instead of
                  unmounting, so the header row never changes size. -->
             <span
@@ -415,7 +417,7 @@
                contiguous at the column's right edge, whichever of them
                the target renders (calculator head layout). -->
           <div class="col-head-right">
-          {#if appStore.target === 'python' || appStore.target === 'calculator'}
+          {#if appStore.target === 'python' || evaluates}
             <button
               class="settings-btn"
               title="Settings"
@@ -610,24 +612,21 @@
             >
             <div
               class="cell-stack"
-              class:flat={appStore.target !== 'calculator'}
+              class:calc-side={sideBySide && cell.kind !== 'markdown'}
+              class:flat={!evaluates}
+              onpointerdown={(e) => {
+                // Blank row space focuses the editor. Keep native pointer
+                // behavior on the editor, results, and output controls.
+                if (
+                  e.target instanceof Element &&
+                  e.target.matches('.cell-stack, .cell-input, .calc-output-body, .calc-rows, .calc-row')
+                ) {
+                  e.preventDefault();
+                  appStore.focusCell(cell.id);
+                }
+              }}
             >
-              <div
-                class="cell-input"
-                onpointerdown={(e) => {
-                  // The issue chips and the python textarea need native
-                  // pointer behavior: preventDefault here would kill
-                  // text selection and the copy button's click.
-                  if (
-                    !(e.target as HTMLElement).closest(
-                      'math-field, .calc-issues, .py-field, .md-editor',
-                    )
-                  ) {
-                    e.preventDefault();
-                    appStore.focusCell(cell.id);
-                  }
-                }}
-              >
+              <div class="cell-input">
                 {#if cell.kind === 'python'}
                   <PythonField {cell} />
                 {:else if cell.kind === 'markdown'}
@@ -635,12 +634,12 @@
                 {:else}
                   <MathField {cell} />
                 {/if}
-                {#if appStore.target === 'calculator' && cell.kind !== 'markdown'}
+                {#if evaluates && cell.kind !== 'markdown'}
                   <CalcIssues {cell} />
                 {/if}
               </div>
-              {#if appStore.target === 'calculator' && cell.kind !== 'markdown'}
-                <CalcOutput {cell} index={i} />
+              {#if evaluates && cell.kind !== 'markdown'}
+                <CalcOutput {cell} index={i} {sideBySide} />
               {/if}
             </div>
             {#if (appStore.target === 'latex' || appStore.target === 'python') && cell.kind !== 'markdown'}
@@ -757,7 +756,7 @@
           <button class="add-expr" onclick={() => appStore.addCell()}>
             + Add expression
           </button>
-          <span class="add-hint">Shift+Enter</span>
+          <span class="add-hint">{sideBySide ? 'Enter in math' : 'Shift+Enter'}</span>
         </div>
         <div class="add-item">
           <button class="add-markdown" onclick={() => appStore.addMarkdownCell()}>

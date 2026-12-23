@@ -23,6 +23,7 @@ describe('targets', () => {
     expect(TARGETS.map((t) => t.id)).toEqual([
       'latex',
       'calculator',
+      'worksheet',
       'python',
       'javascript',
       'glsl',

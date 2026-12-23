@@ -126,10 +126,11 @@ test('output select sits at the right end of the output column', async () => {
   expect(sel!.x + sel!.width).toBeGreaterThan(head!.x + head!.width - 12);
 });
 
-test('target select offers all codegen targets, calc+python enabled', async () => {
+test('target select offers both evaluation modes and enabled exports', async () => {
   await expect(page.locator('.target-select option')).toHaveText([
     'LaTeX',
     'Calculator',
+    'Worksheet',
     'Python',
     'JavaScript',
     'GLSL',
@@ -144,6 +145,7 @@ test('target select offers all codegen targets, calc+python enabled', async () =
   expect(disabled).toEqual([
     ['latex', false],
     ['calculator', false],
+    ['worksheet', false],
     ['python', false],
     ['javascript', true],
     ['glsl', true],
@@ -162,7 +164,7 @@ test('smart mode checkbox drives the math-field autoCommands option', async () =
   expect(await smartModeOn(page)).toBe(true);
 });
 
-test('calculator output stacks beneath its input; latex and python keep two columns', async () => {
+test('calculator output follows its input; latex and python keep resizable columns', async () => {
   test.setTimeout(120_000); // cold engine boot on this page
   await cell(page, 0).click();
   await cell(page, 0).pressSequentially('x+1', { delay: 40 });
@@ -185,8 +187,7 @@ test('calculator output stacks beneath its input; latex and python keep two colu
     await expect(page.locator('.col-resize').first()).toBeVisible();
   }
 
-  // The calculator's rows stack directly beneath the input cell at the
-  // same left edge — the notebook layout.
+  // The calculator answer starts beside the expression with space for the operator.
   await setTarget(page, 'calculator');
   await expect(
     page.locator('.calc-row .calc-math').first(),
@@ -196,14 +197,32 @@ test('calculator output stacks beneath its input; latex and python keep two colu
     .first()
     .boundingBox();
   const output = await page
-    .locator('.expr-row .calc-output')
+    .locator('.expr-row .calc-output-body')
     .first()
     .boundingBox();
   expect(input && output).toBeTruthy();
-  expect(output!.y).toBeGreaterThanOrEqual(input!.y + input!.height - 1);
-  expect(Math.abs(output!.x - input!.x)).toBeLessThanOrEqual(1);
-  expect(Math.abs(output!.width - input!.width)).toBeLessThanOrEqual(2);
+  expect(output!.y).toBeLessThan(input!.y + input!.height);
+  const gap = output!.x - input!.x - input!.width;
+  expect(gap).toBeGreaterThanOrEqual(20);
   await expect(page.locator('.col-resize')).toHaveCount(0);
+
+  await expect(page.locator('.calc-rows').first()).toHaveCSS('overflow-y', 'hidden');
+
+  const surface = page.locator('.calc-side').first();
+  const styles = await surface.evaluate((el) => ({
+    fieldBorder: getComputedStyle(el.querySelector('math-field')!).borderTopWidth,
+    surfaceBackground: getComputedStyle(el).backgroundColor,
+    answerBackground: getComputedStyle(el.querySelector('.calc-row-content')!).backgroundColor,
+  }));
+  expect(styles.fieldBorder).toBe('0px');
+  expect(styles.answerBackground).not.toBe('rgba(0, 0, 0, 0)');
+  expect(styles.answerBackground).not.toBe(styles.surfaceBackground);
+
+  const bounds = (await surface.boundingBox())!;
+  await surface.click({ position: { x: bounds.width - 16, y: 12 } });
+  await expect.poll(() => cell(page, 0).evaluate(
+    (el) => el.contains(document.activeElement),
+  )).toBe(true);
 });
 
 test('latex target shows per-cell output with a copy button',

@@ -84,7 +84,7 @@ it('uses let to declare a matrix shape before evaluating the norm in the same ce
   expect(declaration.defs).toContain('A = MatrixSymbol("A", 2, 2)');
   expect(declaration.statements).toEqual([
     { code: '', silent: true, declaration: true },
-    { code: '_mc_display_value = clean_and_simplify(sqrt(Trace(Adjoint(A) * A)))' },
+    { code: '_mc_display_value = clean_and_simplify(sqrt(Trace(Adjoint(A) * A)))', equalsResult: true },
   ]);
 });
 

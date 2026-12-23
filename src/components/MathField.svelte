@@ -29,6 +29,7 @@
     const h = attachField(mf, {
       onChange: (latex) => appStore.setLatex(id, latex),
       onNewCell: () => appStore.addCell(id),
+      enterAddsCell: () => appStore.target === 'calculator',
       onMoveOut: (dir) => appStore.moveOut(id, dir),
       onDeleteOut: (direction) => appStore.deleteFocused(direction),
       onFocus: () => appStore.noteFocus(id),
