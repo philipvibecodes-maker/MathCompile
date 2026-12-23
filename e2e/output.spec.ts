@@ -206,6 +206,8 @@ test('calculator output follows its input; latex and python keep resizable colum
   expect(gap).toBeGreaterThanOrEqual(20);
   await expect(page.locator('.col-resize')).toHaveCount(0);
 
+  await expect(page.locator('.calc-rows').first()).toHaveCSS('overflow-y', 'hidden');
+
   const surface = page.locator('.calc-side').first();
   const styles = await surface.evaluate((el) => ({
     fieldBorder: getComputedStyle(el.querySelector('math-field')!).borderTopWidth,
