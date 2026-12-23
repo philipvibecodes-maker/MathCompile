@@ -217,7 +217,7 @@ insertion aliases (same shape as `\def`).
 \text{solve} x^2 = 1, x                       →   sp.solve(sp.Eq(x**2, 1), x)
 \text{solve} x^2 = 1 \text{ for } x > 0       →   sp.solveset(eq, x, domain=Interval.open(0, oo))
 \text{dsolve} dy/dx = y, y(0)=1               →   sp.dsolve(eq, y(x), ics={y(0): 1})
-\text{pdesolve} u_x + u_t = 0, u(x,t)         →   sp.pdsolve(eq, u(x, t))
+\text{pdesolve} \D_x u + \D_t u = 0, u(x,t)         →   sp.pdsolve(eq, u(x, t))
 ```
 
 Trailing bare symbols after the equations name the variables to solve
@@ -225,7 +225,12 @@ for; a comma list of equations is a system; `eq \text{ for } cond`
 reads the condition as a `solveset` domain. Inside dsolve/pdesolve the
 unknown's signature is inferred from the derivative sites (first-seen
 order) or declared by a `u(x,t)` spec — every bare mention and every
-`D`/`Derivative` site then emits the applied form `y(x)`/`u(x,t)`
-consistently, `y'`/`y''` rewrite to `D` nodes, `u_x`/`u_{xx}`/`u_{xt}`
-subscripts are partial derivatives, and `f(0)=1`/`f'(0)=0` items are
-initial conditions (`ics={…}`).
+`D`/`Derivative` site then emits the applied form `y(x)` or `u(x,t)`.
+Primes such as `y'` and `y''` rewrite to `D` nodes, and `f(0)=1` or
+`f'(0)=0` supply initial conditions (`ics={…}`).
+
+`\D_{xt} u` differentiates in `x` and then `t`, and `\D_{xxx} y`
+differentiates three times in `x`. These work in ordinary expressions and
+solver equations. To read plain subscripts such as `u_{xt}` as derivatives,
+enable **Settings → Subscript derivatives** for the worksheet. The setting
+is off by default and applies to one-to-three-letter subscripts on plain names.

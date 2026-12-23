@@ -69,7 +69,6 @@ export const resetApp = async (page: Page) => {
     Object.assign(s, {
       target: 'latex',
       smartMode: true,
-      showPlumbing: false,
       guideOpen: true,
       importAll: true,
       pairTuple: 'interval',

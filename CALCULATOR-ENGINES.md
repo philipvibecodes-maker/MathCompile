@@ -62,11 +62,9 @@ SymPy emitter) now does the input→SymPy translation in TypeScript, so:
   result per line (Desmos-style), replacing the old `sp.Tuple` fallback
   (`(2, 5)` for a two-line cell — that existed only because parse_latex
   couldn't take `\\`).
-- Assignments/defs get a `display` expression so their row renders
-  meaningfully: `a = 5` → `sp.Eq(sp.Symbol("a"), 5)`;
-  `def f(x): return x**2` →
-  `(lambda x: sp.Eq(sp.Function("f")(x), x**2))(sp.Symbol("x"))`
-  (an undefined `f` — the real def would evaluate back to its body).
+- Assignments and function definitions bind names without producing an answer
+  row. **Show generating code** includes the binding code so the copied Python
+  program can run on its own.
 - Statements bind python names, not Symbols (`a = 5` emits no
   `a = sp.Symbol("a")` def) — same convention as the python target.
 - Cells the compiler already rejects (severity `error` issues) become

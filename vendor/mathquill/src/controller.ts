@@ -28,6 +28,7 @@ class ControllerBase {
   // MATHCOMPILE: >0 while a programmatic latex() (load/restore) is in
   // flight — the undo history rebases instead of recording (undo.ts).
   suspendHistory = 0;
+  protected restoringHistory = false;
   KIND_OF_MQ: KIND_OF_MQ;
   isMouseSelecting: boolean = false;
 
@@ -82,6 +83,8 @@ class ControllerBase {
     name: HandlersWithDirection | HandlersWithoutDirection,
     dir?: Direction
   ) {
+    // Undo/redo emits one edit after restoring both the math and caret.
+    if (name === 'edit' && this.restoringHistory) return;
     var handlers = this.options.handlers;
     const handler = this.options.handlers?.fns[name];
     if (handler) {

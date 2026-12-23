@@ -2152,6 +2152,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
             // MATHCOMPILE: >0 while a programmatic latex() (load/restore) is in
             // flight \u2014 the undo history rebases instead of recording (undo.ts).
             this.suspendHistory = 0;
+            this.restoringHistory = false;
             this.isMouseSelecting = false;
             this.textareaEventListeners = {};
             this.id = root.id;
@@ -2176,6 +2177,9 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
         };
         ControllerBase.prototype.handle = function (name, dir) {
             var _c;
+            // Undo/redo emits one edit after restoring both the math and caret.
+            if (name === 'edit' && this.restoringHistory)
+                return;
             var handlers = this.options.handlers;
             var handler = (_c = this.options.handlers) === null || _c === void 0 ? void 0 : _c.fns[name];
             if (handler) {
@@ -2557,6 +2561,9 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
             EditableField.prototype.clearSelection = function () {
                 this.__controller.cursor.clearSelection();
                 return this;
+            };
+            EditableField.prototype.isInTextBlock = function () {
+                return this.__controller.cursor.parent.isTextBlock();
             };
             EditableField.prototype.write = function (latex) {
                 this.__controller.writeLatex(latex);
@@ -3033,6 +3040,8 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
      * with here, and if necessary, the API updated.
      ************************************************/
     var saneKeyboardEvents = (function () {
+        var latexClipboardType = 'application/x-latex';
+        var displayLinesPrefix = '\\displaylines{';
         // The following [key values][1] map was compiled from the
         // [DOM3 Events appendix section on key codes][2] and
         // [a widely cited report on cross-browser tests of key codes][3],
@@ -3304,7 +3313,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                     textarea.value = '';
             }
             function onPaste(e) {
-                var _c;
+                var _c, _d;
                 everyTick.trigger();
                 if (e.target !== textarea)
                     return;
@@ -3329,6 +3338,19 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                     if (earlyReturn)
                         return;
                 }
+                // MATHCOMPILE: preserve the editable row grid when the clipboard
+                // carries the original LaTeX. Text destinations keep the plain form.
+                var latex = (_d = clipboardEvent === null || clipboardEvent === void 0 ? void 0 : clipboardEvent.clipboardData) === null || _d === void 0 ? void 0 : _d.getData(latexClipboardType);
+                if ((latex === null || latex === void 0 ? void 0 : latex.startsWith(displayLinesPrefix)) &&
+                    controller.KIND_OF_MQ !== 'TextField' &&
+                    !controller.options.statelessClipboard &&
+                    !controller.cursor.parent.isTextBlock()) {
+                    clipboardEvent === null || clipboardEvent === void 0 ? void 0 : clipboardEvent.preventDefault();
+                    if (textarea instanceof HTMLTextAreaElement)
+                        textarea.value = '';
+                    controller.paste(latex);
+                    return;
+                }
                 everyTick.listen(function pastedText() {
                     if (!(textarea instanceof HTMLTextAreaElement))
                         return;
@@ -3341,18 +3363,14 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
             function onInput(e) {
                 everyTick.trigger(e);
             }
-            // MATHCOMPILE: a selection covering a whole \displaylines grid
-            // copies the wrapper verbatim; it's an editing artifact, not part
-            // of the expression, so the clipboard gets one text line per row
-            // (`a\\\nb`). Only top-level `\\` pairs are row separators \u2014 `\\`
-            // inside braced groups or a \begin{\u2026}\u2026\end{\u2026} environment stays
-            // on its row.
+            // MATHCOMPILE: the plain-text flavor omits the outer \displaylines
+            // wrapper. Only top-level \\ pairs become text line breaks; nested
+            // groups and \begin{\u2026}\u2026\end{\u2026} environments stay on their row.
             function unwrapDisplaylines(text) {
-                var prefix = '\\displaylines{';
-                if (!text.startsWith(prefix))
+                if (!text.startsWith(displayLinesPrefix))
                     return text;
                 var depth = 0;
-                for (var i = prefix.length - 1; i < text.length; i++) {
+                for (var i = displayLinesPrefix.length - 1; i < text.length; i++) {
                     var ch = text[i];
                     if (ch === '{')
                         depth++;
@@ -3362,7 +3380,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                             // only a wrapper covering the whole string unwraps
                             if (i !== text.length - 1)
                                 return text;
-                            var inner = text.slice(prefix.length, i);
+                            var inner = text.slice(displayLinesPrefix.length, i);
                             var out = '';
                             depth = 0;
                             // \begin{env}\u2026\end{env} rows keep their inner \\ separators
@@ -3399,9 +3417,9 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                 if (e === null || e === void 0 ? void 0 : e.clipboardData) {
                     var selection = controller.exportLatexSelection().selection;
                     if (selection.startIndex !== selection.endIndex) {
-                        var text = unwrapDisplaylines(selection.latex.slice(selection.startIndex, selection.endIndex));
-                        e.clipboardData.setData('text/plain', text);
-                        e.clipboardData.setData('application/x-latex', text);
+                        var latex = selection.latex.slice(selection.startIndex, selection.endIndex);
+                        e.clipboardData.setData('text/plain', unwrapDisplaylines(latex));
+                        e.clipboardData.setData(latexClipboardType, latex);
                         e.preventDefault();
                     }
                 }
@@ -5017,15 +5035,21 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
         };
         Controller_undo.prototype.restoreHistoryEntry = function (entry) {
             this.suspendHistory++;
+            this.restoringHistory = true;
             try {
                 this.renderLatexMath(entry.latex);
+                this.lastEdit = entry;
+                restoreCaretPath(this.getControllerSelf(), entry.caret);
+                this.cursor.show();
+                // A full rebuild can reflow the root more than once, while the
+                // trailing-number fast path never reflows it.
+                this.restoringHistory = false;
+                this.handle('edit');
             }
             finally {
+                this.restoringHistory = false;
                 this.suspendHistory--;
             }
-            this.lastEdit = entry;
-            restoreCaretPath(this.getControllerSelf(), entry.caret);
-            this.cursor.show();
         };
         return Controller_undo;
     }(Controller_latex));
@@ -5570,7 +5594,12 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                 }
             }
             // FIXME: this always inserts math or a TextBlock, even in a RootTextBlock
-            this.writeLatex(text).cursor.show();
+            var cursor = this.writeLatex(text).cursor.show();
+            // MATHCOMPILE: a pasted displaylines grid that fills the field ends
+            // inside its last row, just like the field's right edge.
+            var rowEnd = cursor.rootEdgeEnd(R);
+            if (rowEnd)
+                cursor.insAtRightEnd(rowEnd);
             this.scrollHoriz();
             if (this.options && this.options.onPaste) {
                 this.options.onPaste();
@@ -6665,7 +6694,9 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
         };
         TextBlock.prototype.blur = function (cursor) {
             MathBlock.prototype.blur.call(this, cursor);
-            if (!cursor)
+            // Textarea blur can hide the caret while it still points into this
+            // block. Keep its pieces until the caret actually moves out.
+            if (!cursor || cursor.parent === this)
                 return;
             if (this.textContents() === '') {
                 this.remove();
@@ -9705,7 +9736,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
     LatexCmds['%'] = /** @class */ (function (_super) {
         __extends(class_14, _super);
         function class_14() {
-            return _super.call(this, '\\%', h.text('%'), 'percent') || this;
+            return _super.call(this, '\\%', h('span', { class: 'mq-nonSymbola mq-percent' }, [h.text('%')])) || this;
         }
         class_14.prototype.parser = function () {
             var optWhitespace = Parser.optWhitespace;
@@ -9719,7 +9750,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                 .or(_super.prototype.parser.call(this));
         };
         return class_14;
-    }(NonSymbolaSymbol));
+    }(MQSymbol));
     LatexCmds['\u2225'] = LatexCmds.parallel = bindVanillaSymbol('\\parallel ', '&#x2225;', 'parallel');
     LatexCmds['\u2226'] = LatexCmds.nparallel = bindVanillaSymbol('\\nparallel ', '&#x2226;', 'not parallel');
     LatexCmds['\u27c2'] = LatexCmds.perp = bindVanillaSymbol('\\perp ', '&#x27C2;', 'perpendicular');
@@ -10253,6 +10284,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
     LatexCmds['\u25b1'] = LatexCmds.parallelogram = bindVanillaSymbol('\\parallelogram ', '&#9649;', 'parallelogram');
     LatexCmds['\u2247'] = LatexCmds.ncong = bindBinaryOperator('\\ncong ', '&ncong;', 'ncong', 'not congruent');
     LatexCmds['\u2241'] = LatexCmds.nsim = bindBinaryOperator('\\nsim ', '&nsim;', 'nsim', 'not similar');
+    /// <reference lib="es2015.reflect" />
     /***************************
      * Commands and Operators.
      **************************/
@@ -10596,6 +10628,64 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
         return chars;
     }
     Options.prototype.charsThatBreakOutOfSupSub = '';
+    var scriptWidthSpacerTag = 'mq-script-width-spacer';
+    function setScriptWidth(sup, width) {
+        var _c;
+        var pair = sup.parentElement;
+        if (width &&
+            (pair === null || pair === void 0 ? void 0 : pair.isConnected) &&
+            ((_c = pair.lastElementChild) === null || _c === void 0 ? void 0 : _c.localName) === scriptWidthSpacerTag &&
+            pair.style.getPropertyValue('--mq-sup-width') !== width) {
+            pair.style.setProperty('--mq-sup-width', width);
+        }
+    }
+    var scriptWidthObserver;
+    if (typeof customElements !== 'undefined' &&
+        !customElements.get(scriptWidthSpacerTag)) {
+        // Construct the native element directly because MathQuill emits ES5.
+        var WidthSpacer_1 = function () {
+            return Reflect.construct(HTMLElement, [], WidthSpacer_1);
+        };
+        WidthSpacer_1.prototype = Object.create(HTMLElement.prototype, {
+            constructor: { value: WidthSpacer_1, configurable: true, writable: true }
+        });
+        WidthSpacer_1.prototype.connectedCallback = function () {
+            var _c;
+            var sup = (_c = this.parentElement) === null || _c === void 0 ? void 0 : _c.querySelector(':scope > .mq-sup');
+            if (!sup)
+                return;
+            setScriptWidth(sup, getComputedStyle(sup).width);
+            if (typeof ResizeObserver === 'undefined')
+                return;
+            this.superscript = sup;
+            if (!scriptWidthObserver) {
+                scriptWidthObserver = new ResizeObserver(function (entries) {
+                    // A nested script can change its enclosing exponent's measured width.
+                    requestAnimationFrame(function () {
+                        var _c;
+                        for (var _i = 0, entries_1 = entries; _i < entries_1.length; _i++) {
+                            var entry = entries_1[_i];
+                            var size = (_c = entry.borderBoxSize) === null || _c === void 0 ? void 0 : _c[0];
+                            setScriptWidth(entry.target, size ? size.inlineSize + 'px' : getComputedStyle(entry.target).width);
+                        }
+                    });
+                });
+            }
+            scriptWidthObserver.observe(sup, { box: 'border-box' });
+        };
+        WidthSpacer_1.prototype.disconnectedCallback = function () {
+            if (this.superscript)
+                scriptWidthObserver === null || scriptWidthObserver === void 0 ? void 0 : scriptWidthObserver.unobserve(this.superscript);
+            this.superscript = undefined;
+        };
+        customElements.define(scriptWidthSpacerTag, WidthSpacer_1);
+    }
+    function scriptSpacer(paired) {
+        var spacer = document.createElement(paired && typeof customElements !== 'undefined' ? scriptWidthSpacerTag : 'span');
+        spacer.style.cssText = 'display:inline-block;width:0';
+        spacer.textContent = U_ZERO_WIDTH_SPACE;
+        return spacer;
+    }
     /**
      * A SupSub node is a superscript, subscript, or both. It is possible to edit a SupSub node
      * from being a superscript to a subscript without deleting the node by adding a subscript
@@ -10614,9 +10704,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                 domView = new DOMView(1, function (blocks) {
                     return h('span', { class: 'mq-supsub mq-non-leaf' }, [
                         h.block('span', { class: 'mq-sub' }, blocks[0]),
-                        h('span', { style: 'display:inline-block;width:0' }, [
-                            h.text(U_ZERO_WIDTH_SPACE)
-                        ])
+                        scriptSpacer(false)
                     ]);
                 });
             }
@@ -10928,6 +11016,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                     .prependTo(this.domFrag().oneElement())
                     .oneElement());
                 NodeBase.linkElementByBlockNode(block.domFrag().oneElement(), block);
+                this.domFrag().oneElement().lastElementChild.replaceWith(scriptSpacer(true));
             }
             else {
                 this.sub = this.downInto = this.sup.downOutOf = block;
@@ -10938,9 +11027,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                     .appendTo(this.domFrag().oneElement())
                     .oneElement());
                 NodeBase.linkElementByBlockNode(block.domFrag().oneElement(), block);
-                this.domFrag().append(domFrag(h('span', { style: 'display:inline-block;width:0' }, [
-                    h.text(U_ZERO_WIDTH_SPACE)
-                ])));
+                this.domFrag().append(domFrag(scriptSpacer(true)));
             }
             var _loop_4 = function (i) {
                 var cmd = this_4;
@@ -10967,6 +11054,9 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                     delete cmdOppositeSupsub.deleteOutOf; // TODO - refactor so this method can be optional
                     if (supsub === 'sub') {
                         cmd.domFrag().addClass('mq-sup-only').children().last().remove();
+                    }
+                    else {
+                        cmd.domFrag().oneElement().lastElementChild.replaceWith(scriptSpacer(false));
                     }
                     this.remove();
                 };
@@ -12799,8 +12889,8 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
             ]);
         }), ['(', ')']);
     };
-    LatexCmds.bmod = bindBinaryOperator('\\bmod ', 'mod', 'binary mod');
-    LatexCmds.mod = bindBinaryOperator('\\mod ', 'mod', 'mod');
+    // Both command names insert the same binary operator and serialize as \bmod.
+    LatexCmds.mod = LatexCmds.bmod = bindBinaryOperator('\\bmod ', 'mod', 'binary mod');
     //======================================================================
     //  Integrals \u2014 boundless signs (\iint \antid \oiint \oiiint \iiint \u2026)
     //======================================================================
@@ -13094,8 +13184,20 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
     LatexCmds.cancelto = function () {
         return new MathCommand('\\cancelto', new DOMView(2, function (blocks) {
             return h('span', { class: 'mq-non-leaf mq-cancel mq-cancelto' }, [
-                h.block('span', { class: 'mq-cancelto-arrow' }, blocks[0]),
-                h.block('span', {}, blocks[1])
+                h.block('span', { class: 'mq-cancelto-target' }, blocks[0]),
+                h('span', { class: 'mq-cancelto-expression' }, [
+                    h.block('span', {}, blocks[1]),
+                    h('svg', {
+                        'aria-hidden': 'true',
+                        preserveAspectRatio: 'none',
+                        viewBox: '0 0 100 100'
+                    }, [
+                        h('path', {
+                            d: 'M 3 95 L 96 5 M 84 5 L 96 5 L 96 20',
+                            'vector-effect': 'non-scaling-stroke'
+                        })
+                    ])
+                ])
             ]);
         }));
     };
@@ -13771,6 +13873,20 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
     LatexCmds.gradient = function () {
         return new GradientAlias('\\nabla ', h('span', {}, [h.entityText('&nabla;')]), '\u2207', 'gradient');
     };
+    // Override TeX's macro assignment with the worksheet assumption marker.
+    var LetAlias = /** @class */ (function (_super) {
+        __extends(LetAlias, _super);
+        function LetAlias() {
+            return _super !== null && _super.apply(this, arguments) || this;
+        }
+        LetAlias.prototype.createLeftOf = function (cursor) {
+            cursor.parent.writeLatex(cursor, '\\text{let}\\ ');
+        };
+        return LetAlias;
+    }(MQSymbol));
+    LatexCmds.let = function () {
+        return new LetAlias('\\text{let}', h('span', { class: 'mq-text-mode' }, [h.text('let')]), 'let', 'let');
+    };
     //======================================================================
     //  \plot \u2014 insertion alias for \text{plot}
     //======================================================================
@@ -14277,7 +14393,8 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
         };
         PythonBlock.prototype.blur = function (cursor) {
             MathBlock.prototype.blur.call(this, cursor);
-            if (!cursor)
+            // Like TextBlock, keep the caret's text pieces through textarea blur.
+            if (!cursor || cursor.parent === this)
                 return;
             // An empty block stays \u2014 \python{} is a real cell (the delimiters are
             // visible chrome, so nothing reads as missing), unlike \text which

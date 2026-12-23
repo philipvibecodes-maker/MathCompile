@@ -53,8 +53,8 @@ export interface MoveOutDetail {
  * the field.
  *
  * Keymap contract:
- * - Enter → MQ `enter` handler → `insertLineBreak()` (vendored env
- *   patch): matrix row inside a matrix, \displaylines split otherwise.
+ * - Enter reaches MQ first. Outside grids, the app can opt into opening
+ *   a new worksheet row. The default is a MathQuill line break.
  *   LatexCommandInput Enter stays MQ-owned (command acceptance).
  * - Shift+Enter → cancelable capture-phase keydown interception →
  *   `new-cell` event; MQ never sees the keypress.
@@ -66,6 +66,8 @@ export interface MoveOutDetail {
  */
 export class MathFieldElement extends HTMLElement {
   static readonly tag = 'math-field';
+
+  enterAddsCell?: () => boolean;
 
   /** Set before/after connect; passed through to MQ `config()`. */
   private _options: MQConfig = {};
@@ -82,6 +84,10 @@ export class MathFieldElement extends HTMLElement {
 
   get mq(): MQ | undefined {
     return this._mq;
+  }
+
+  get isRawTextCaret(): boolean {
+    return this._mq?.isInTextBlock() ?? false;
   }
 
   get value(): string {
@@ -124,13 +130,15 @@ export class MathFieldElement extends HTMLElement {
           this.dispatchEvent(new InputEvent('input', { bubbles: true }));
           userHandlers?.edit?.(mq);
         },
-        // App hook wins; default Enter semantics is a line break. The
-        // handler param is typed BaseMathQuill but is always an
-        // EditableMathQuill for a MathField instance.
-        enter: (mq) =>
-          userHandlers?.enter
-            ? userHandlers.enter(mq)
-            : (mq as MQ).insertLineBreak(),
+        enter: (mq) => {
+          if (userHandlers?.enter) {
+            userHandlers.enter(mq);
+          } else if (this.enterAddsCell?.() && !this.enterEditsBlock()) {
+            this.emitNewCell();
+          } else {
+            (mq as MQ).insertLineBreak();
+          }
+        },
         moveOutOf: (dir, mq) => {
           this.emitMoveOut(dir === -1 ? 'backward' : 'forward');
           userHandlers?.moveOutOf?.(dir, mq);
@@ -159,10 +167,8 @@ export class MathFieldElement extends HTMLElement {
       },
     });
 
-    // Capture phase on the element: Shift+Enter becomes a `new-cell`
-    // request before MQ's hidden textarea ever sees the keypress (a
-    // canceled keydown suppresses the keypress that would call the
-    // `enter` handler).
+    // Handle Shift+Enter before it reaches MQ's hidden textarea.
+    // MQ can reselect that textarea after the new cell takes focus.
     this.addEventListener(
       'keydown',
       (e) => {
@@ -175,13 +181,28 @@ export class MathFieldElement extends HTMLElement {
           !e.altKey
         ) {
           e.preventDefault();
-          this.dispatchEvent(new CustomEvent('new-cell', { bubbles: true }));
+          e.stopPropagation();
+          this.emitNewCell();
         }
       },
       true,
     );
 
     this._mq.config(this._options);
+  }
+
+  private enterEditsBlock(): boolean {
+    // A selection hides the cursor. Inspect its location as well so
+    // Enter still adds a grid row when part of a matrix entry is selected.
+    const caret = this.host?.querySelector('.mq-cursor, .mq-selection');
+    const block = caret?.closest(
+      '.mq-matrix, .mq-aligned, .mq-substack, .mq-displaylines, .mq-python',
+    );
+    return !!block && !block.classList.contains('mq-displaylines');
+  }
+
+  private emitNewCell() {
+    this.dispatchEvent(new CustomEvent('new-cell', { bubbles: true }));
   }
 
   private emitMoveOut(direction: MoveDirection, selecting = false) {

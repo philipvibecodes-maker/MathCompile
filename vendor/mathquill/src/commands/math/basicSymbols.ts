@@ -1071,9 +1071,9 @@ LatexCmds['&'] = () =>
 LatexCmds['\\_'] = () =>
   new NonSymbolaSymbol('\\_', h.text('_'), 'underscore');
 LatexCmds['\\#'] = () => new NonSymbolaSymbol('\\#', h.text('#'), 'hash');
-LatexCmds['%'] = class extends NonSymbolaSymbol {
+LatexCmds['%'] = class extends MQSymbol {
   constructor() {
-    super('\\%', h.text('%'), 'percent');
+    super('\\%', h('span', { class: 'mq-nonSymbola mq-percent' }, [h.text('%')]));
   }
   parser() {
     var optWhitespace = Parser.optWhitespace;

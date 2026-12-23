@@ -221,7 +221,7 @@ describe('derived ir.ts views equal the replaced literals', () => {
         'NotSubset', 'NotSubsetNotEqual', 'NotSuperset',
         'NotSupersetNotEqual', 'And', 'Or', 'Not', 'Which', 'Piecewise',
         'Set', 'Condition', 'Complement', 'Difference',
-        'Assign', 'Def', 'Declare', 'Block', 'WhereBlock', 'Function',
+        'Let', 'LetProperties', 'Assign', 'Def', 'Declare', 'Block', 'WhereBlock', 'Function',
         'PythonSource', 'Plot', 'DepVar', 'IC', 'Solve', 'DSolve',
         'PDESolve',
         'Limits', 'Tuple', 'List', 'Subscript', 'Delimiters', 'Error',

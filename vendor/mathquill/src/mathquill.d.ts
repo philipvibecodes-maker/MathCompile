@@ -64,6 +64,7 @@ declare namespace MathQuill {
       ignoreNextMousedown: (func: () => boolean) => EditableMathQuill;
       clickAt: (x: number, y: number, el: HTMLElement) => EditableMathQuill;
       isUserSelecting: () => boolean;
+      isInTextBlock: () => boolean;
     }
 
     interface API {

@@ -76,6 +76,54 @@ test('Alt+M flips a cell between math and python kinds', async () => {
   await expect(page.locator('math-field')).toHaveCount(1);
 });
 
+test('conversion preserves Python source through a worksheet switch and reload', async () => {
+  const source = 'def f(x):\n    return {"key": x, "path": r"a\\b"}';
+  await addPythonCell(page);
+  await pyInput(page).fill(source);
+  await page.keyboard.press('Alt+m');
+  await expect(page.locator('math-field')).toHaveCount(2);
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('y+1');
+
+  const worksheets = page.getByTitle('Worksheets', { exact: true });
+  await worksheets.click();
+  await page.locator('.ws-action', { hasText: 'New worksheet' }).click();
+  await worksheets.click();
+  await page.getByRole('menuitem', { name: 'Worksheet 1' }).click();
+  await page.reload();
+  const converted = cell(page, 1);
+  await converted.focus();
+  await page.keyboard.press('Alt+m');
+  await expect(pyInput(page)).toHaveValue(source);
+  await expect.poll(() => page.evaluate(() => {
+    const workbook = JSON.parse(localStorage.getItem('mathcompile-worksheets') ?? '{}');
+    return workbook.sheets?.find((sheet: { id: string }) => sheet.id === workbook.active)?.cells[1]?.latex;
+  })).toBe(source);
+  await page.keyboard.press('Alt+m');
+  await expect.poll(() => converted.evaluate(el => (el as HTMLElement & { value: string }).value)).toBe('y+1');
+});
+
+test('closing the palette restores the Python selection', async () => {
+  await addPythonCell(page);
+  await pyInput(page).fill('x = 1\ny = 2');
+  await pyInput(page).evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(2, 5));
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(page.locator('.palette')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(pyInput(page)).toBeFocused();
+  await page.keyboard.type('Q');
+  await expect(pyInput(page)).toHaveValue('x Q\ny = 2');
+});
+
+test('Alt+Shift+Enter does not trigger either cell insertion shortcut', async () => {
+  await addPythonCell(page);
+  await pyInput(page).fill('x');
+  await page.keyboard.press('Alt+Shift+Enter');
+  await expect(page.locator('math-field')).toHaveCount(1);
+  await expect(pyInput(page)).toHaveCount(1);
+  await expect(pyInput(page)).toBeFocused();
+});
+
 test('Shift+Enter in a python cell adds a math cell below', async () => {
   await addPythonCell(page);
   await typePython(page, 'x = 1');
@@ -169,14 +217,140 @@ test('python cells evaluate in the calculator — defs stay silent, notes surfac
   // defs are inputs, not results. The malformed-alias note still
   // surfaces (needs the real engine — no interim for python cells).
   const row = page.locator('.expr-row').nth(1);
-  await expect(row.locator('.issue-note')).toContainText(
+  await expect(row.locator('.calc-output')).toContainText(
     'expands to Measurement(0, x)',
     { timeout: 90_000 },
   );
-  await expect(row.locator('.calc-issues')).toContainText(
+  await expect(row.locator('.calc-output')).toContainText(
     'different # @latex name',
   );
   await expect(row.locator('.calc-result')).toHaveCount(0);
+
+  // Silent cells still expose their exact executable source.
+  await row.getByLabel('Show generating code').check();
+  await expect(row.locator('.calc-code')).toContainText('def goo(x)');
+  await expect(row.locator('.calc-code')).toContainText('return x + 2');
+});
+
+test('rejects math declarations that collide with live Python names', async () => {
+  test.setTimeout(120_000);
+  await addPythonCell(page);
+  await typePython(page, 'a = 2\nb = 6');
+  await page.keyboard.press('Shift+Enter');
+  const field = cell(page, 1);
+  await field.evaluate((el) => {
+    (el as unknown as { value: string }).value = 'b=5';
+  });
+  await setTarget(page, 'calculator');
+
+  const output = page.locator('.expr-row').nth(2);
+  await expect(output.locator('.calc-output')).toContainText(
+    'math binding is immutable: b', { timeout: 90_000 },
+  );
+  await field.evaluate((el) => {
+    (el as unknown as { value: string }).value = 'a+1';
+  });
+  await expect(output.locator('.calc-output')).toContainText('math binding is immutable: a');
+
+  // Removing the Python binding lets the same math declaration succeed.
+  await pyInput(page).fill('b = 6');
+  await expect(output.locator('.calc-math .mq-root-block')).toHaveText('a+1');
+});
+
+test('Python stdout is replaced on edit and survives a subsequent error', async () => {
+  test.setTimeout(120_000);
+  await addPythonCell(page);
+  await pyInput(page).fill('print("<b>first</b>")\n42');
+  await setTarget(page, 'calculator');
+  const output = page.locator('.expr-row').nth(1).locator('.calc-output');
+  const stdout = output.locator('.calc-stdout');
+  await expect(stdout).toHaveJSProperty('textContent', '<b>first</b>\n', { timeout: 90_000 });
+  await expect(output.locator('.calc-row')).toHaveCount(1);
+
+  await pyInput(page).fill('print("second")\nprint("third")\nraise ValueError("stopped")');
+  await expect(output.getByRole('status')).toHaveText('Updating…');
+  await expect(stdout).toHaveJSProperty('textContent', 'second\nthird\n');
+  await expect(output.locator('.calc-operator')).toHaveCount(0);
+  await expect(output.locator('.issue-text')).toHaveText('Line 3: stopped');
+  await expect(page.locator('.cell-input .issue-text')).toHaveCount(0);
+  await expect(output.getByRole('status')).toHaveCount(0);
+
+  await pyInput(page).fill('42');
+  await expect(stdout).toHaveCount(0);
+  await expect(output.locator('.calc-row')).toHaveCount(0);
+});
+
+test('Python syntax errors and function failures annotate their source lines', async () => {
+  test.setTimeout(120_000);
+  await addPythonCell(page);
+  await setTarget(page, 'calculator');
+  const issue = page.locator('.calc-output .issue-error .issue-text');
+  for (const [line, source] of [
+    [1, 'if :\na = 1\nb = 2'],
+    [2, 'a = 1\nif :\nb = 2'],
+    [3, 'a = 1\nb = 2\nif :'],
+  ] as const) {
+    await pyInput(page).fill(source);
+    await expect(issue).toHaveText(`Line ${line}: invalid syntax (<string>, line ${line})`, { timeout: 90_000 });
+  }
+
+  await pyInput(page).fill('def fail():\n    raise ValueError("function body")\nfail()');
+  await expect(issue).toHaveText('Line 2: function body');
+
+  await pyInput(page).fill('def fail():\n    raise ValueError("earlier definition")');
+  await page.locator('.add-python').click();
+  await pyInput(page).last().fill('\na = 1\nfail()');
+  await expect(issue).toHaveText('Line 3: earlier definition');
+
+  await pyInput(page).last().fill('raise ValueError("first line")\na = 1');
+  await expect(issue).toHaveText('Line 1: first line');
+
+  await pyInput(page).last().fill('a = 1\n# ' + String.fromCharCode(0));
+  await expect(issue).toHaveText('source code string cannot contain null bytes');
+});
+
+test('editing Python refreshes downstream math and marks its old result', async () => {
+  test.setTimeout(120_000);
+  await addPythonCell(page);
+  await typePython(page, 'def relu(x): return x + 1');
+  await page.keyboard.press('Shift+Enter');
+  await cell(page, 1).evaluate((el) => {
+    (el as unknown as { value: string }).value = String.raw`\mathrm{relu}(2)`;
+  });
+  await setTarget(page, 'calculator');
+
+  const output = page.locator('.expr-row').nth(2);
+  const result = output.locator('.calc-math .mq-root-block');
+  const updating = output.getByRole('status').filter({ hasText: 'Updating…' });
+  await expect(output.locator('.calc-rows')).not.toHaveClass(/pending/, { timeout: 90_000 });
+  await expect(result).toHaveText('3', { timeout: 90_000 });
+
+  await pyInput(page).fill('def relu(x): return x + 4');
+  await expect(updating).toBeVisible();
+  await expect(result).toHaveText('3');
+  await expect(result).toHaveText('6');
+  await expect(updating).toHaveCount(0);
+});
+
+test('a math function definition stays silent and runs its body only when called', async () => {
+  test.setTimeout(120_000);
+  await addPythonCell(page);
+  await typePython(
+    page,
+    'c = 0\ndef helper(x):\n    global c\n    c += 1\n    return x + 1\ndef count(ignored):\n    return c',
+  );
+  await page.keyboard.press('Shift+Enter');
+  await cell(page, 1).evaluate((el) => {
+    (el as unknown as { value: string }).value =
+      '\\displaylines{\\text{def} f(x)=\\mathrm{helper}(x)\\\\ \\mathrm{count}(0)\\\\ f(2)\\\\ \\mathrm{count}(0)}';
+  });
+  await setTarget(page, 'calculator');
+
+  const rows = page.locator('.expr-row').nth(2).locator('.calc-row');
+  await expect(rows).toHaveCount(3, { timeout: 90_000 });
+  await expect(rows.nth(0)).toContainText('0');
+  await expect(rows.nth(1)).toContainText('3');
+  await expect(rows.nth(2)).toContainText('1');
 });
 
 test('a call above its python def flags the ordering note', async () => {
@@ -224,4 +398,23 @@ test('a matrix-literal argument calls the def — not implicit multiply', async 
   await expect(row.locator('.calc-code')).toContainText(
     'addonetomatrix(Matrix([[1, 2], [2, 3]]))',
   );
+});
+
+test('editing or deleting a mutation replays the Python prefix', async () => {
+  await addPythonCell(page);
+  await pyInput(page).nth(0).fill('items = []\nalias = items');
+  await page.locator('.add-python').click();
+  await pyInput(page).nth(1).fill('alias.append(1)');
+  await page.locator('.add-python').click();
+  await pyInput(page).nth(2).fill('print(items)');
+  await setTarget(page, 'calculator');
+
+  const stdout = page.locator('.calc-stdout');
+  await expect(stdout).toHaveJSProperty('textContent', '[1]\n');
+  await pyInput(page).nth(1).fill('alias.append(2)');
+  await expect(stdout).toHaveJSProperty('textContent', '[2]\n');
+  await pyInput(page).nth(1).fill('');
+  await pyInput(page).nth(1).press('Backspace');
+  await expect(pyInput(page)).toHaveCount(2);
+  await expect(stdout).toHaveJSProperty('textContent', '[]\n');
 });

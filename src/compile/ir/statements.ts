@@ -9,46 +9,30 @@ import {
   isSpacing,
   isString,
   isSymbolString,
+  piecewiseBranches,
   unquote,
+  vectorMatrixElements,
 } from './shapes';
 import type { MathJson } from './types';
 
-// f(x, y) shape: lowercase-ish head applied to bare symbols. Canonical CE
-// encodes application as ["name", arg1, ...]; non-canonical parses give
-// InvisibleOperator("name", Delimiter(args...)) — both resolve to a Def.
-function functionDefShape(
-  node: MathJson,
-): { name: string; params: string[] } | null {
-  if (!isArray(node) || node.length < 2) return null;
-  // A builtin or structural head applied to symbols is an application,
-  // not a def: `\frac{dN}{dt} = rN`, `|x| = cases`, and `sp = 5` (CE reads
-  // `sp` as juxtaposed s·p) must stay equations — they would otherwise
-  // `def D(N, t)` / `def Abs(x)` / `def InvisibleOperator(s, p)` and
-  // shadow SymPy.
-  if (
-    isSymbolString(node[0]) &&
-    !KNOWN_HEADS.has(node[0]) &&
-    node[0] !== 'call' &&
-    node[0] !== 'InvisibleOperator'
-  ) {
-    const params = node.slice(1);
-    // `D` is CE's derivative operator head (\dot{x}, \frac{dy}{dx}) —
-    // `D(x,t) = rhs` is an ODE equation, never `def D(x,t)`.
-    if (node[0] !== 'D' && params.every(isSymbolString))
-      return { name: node[0], params };
-  }
-  if (head(node) === 'InvisibleOperator' && node.length === 3) {
-    const [, fn, delim] = node;
-    if (
-      isSymbolString(fn) &&
-      !KNOWN_HEADS.has(fn) &&
-      isDelimiterGroup(delim)
-    ) {
-      const params = delimiterArgs(delim);
-      if (params.every(isSymbolString)) return { name: fn, params };
-    }
-  }
+// CE can produce either juxtaposition with a parenthesized argument
+// list or an already-applied head for the same input.
+export function namedApplication(node: MathJson): { name: string; args: MathJson[] } | null {
+  if (!isArray(node)) return null;
+  if (head(node) === 'InvisibleOperator' && node.length === 3 &&
+      isSymbolString(node[1]) && isDelimiterGroup(node[2]))
+    return { name: node[1], args: delimiterArgs(node[2]) };
+  if (isSymbolString(node[0]) && !KNOWN_HEADS.has(node[0]) &&
+      node[0] !== "D" && node[0] !== "call" && node[0] !== 'InvisibleOperator')
+    return { name: node[0], args: node.slice(1) };
   return null;
+}
+
+function functionDefShape(node: MathJson): { name: string; params: string[] } | null {
+  const call = namedApplication(node);
+  return call && !KNOWN_HEADS.has(call.name) && call.args.every(isSymbolString)
+    ? { name: call.name, params: call.args }
+    : null;
 }
 
 // `\text{def}` arrives as a text literal 'def' — the statement-level
@@ -90,6 +74,53 @@ export const splitPlotMark = (n: MathJson): MathJson | undefined => {
   return [head(n), left, ...n.slice(2)] as MathJson;
 };
 
+// Distribute vector-valued cases over their coordinates so both plot
+// engines receive the same list of scalar functions. A parenthesized
+// pair in a plotted branch is a coordinate pair, regardless of the
+// worksheet's interval setting.
+export function preparePlotExpression(
+  node: MathJson,
+  invalidShape: () => void,
+): MathJson {
+  if (!isArray(node)) return node;
+  const h = head(node);
+  if (h === 'Function')
+    return ['Function', preparePlotExpression(node[1], invalidShape), ...node.slice(2)];
+  if (h !== 'Which' && h !== 'Piecewise') return node;
+
+  const branches = piecewiseBranches(h, node.slice(1));
+  const values = branches.map(({ value }) => preparePlotExpression(value, invalidShape));
+  const error = values.find((value) => head(value) === 'Error');
+  if (error !== undefined) return error;
+  const components = values.map((branch) => {
+    if (isArray(branch)) {
+      const branchHead = head(branch);
+      if (branchHead === 'Matrix') return vectorMatrixElements(branch) ?? [];
+      if (branchHead === 'List' || branchHead === 'Tuple' || branchHead === 'Sequence')
+        return branch.slice(1);
+      if (branchHead === 'Interval' && branch.length === 3) {
+        const [lo, hi] = branch.slice(1);
+        if (isArray(lo) && head(lo) === 'Open' && isArray(hi) && head(hi) === 'Open')
+          return [lo[1], hi[1]];
+      }
+    }
+    return undefined;
+  });
+  if (components.every((part) => part === undefined)) return node;
+  const width = components[0]?.length ?? 0;
+  if (width === 0 || components.some((part) => part?.length !== width)) {
+    invalidShape();
+    return ['Error', "'plot-piecewise-shape'"];
+  }
+  const coordinates: MathJson[] = Array.from({ length: width }, (_, i) =>
+    ['Which', ...branches.flatMap(({ condition }, j) => [
+      condition === 'otherwise' || condition === 'else' ? 'True' : condition,
+      components[j]![i],
+    ])],
+  );
+  return ['Matrix', ['List', ['List', ...coordinates]]];
+}
+
 // Statement `\text{def} f(x)…`: the marker lands as the first factor of
 // an InvisibleOperator chain (also inside an Equal lhs). Returns the
 // signature when what's left is a name (+args); a bare `\text{def} f`
@@ -102,7 +133,7 @@ export function defMarkedShape(
   const rest = node.slice(2);
   if (rest.length === 1 && isSymbolString(rest[0]))
     return { name: rest[0], params: [] };
-  return functionDefShape(['InvisibleOperator', ...rest] as MathJson[]);
+  return functionDefShape(rest.length === 1 ? rest[0] : ['InvisibleOperator', ...rest]);
 }
 
 // Heads that read as an adjacent-pair chain when nested or multi-arg:
@@ -144,16 +175,13 @@ export function chainLinear(node: MathJson[]): { ops: string[]; args: MathJson[]
 // The marker word is stripped in parseCellLatex; the rest of the
 // statement parses normally and arrives wrapped as
 // ['SolveMark', kind, node]. This pass splits the item list (comma
-// lists, a {set}, a \begin{cases} Interval of equations, or a single
+// lists, a {set}, a \begin{cases} list of equations, or a single
 // node) into equations, dependent-variable specs (`y`, `y(x)`,
 // `u(x,t)`), and initial conditions (`y(0)=1`, `y'(0)=0`), then
 // rewrites prime and subscript derivative notation on the names that
 // turned out to be dependent variables so the equation nodes codegen
 // sees are all D/Derivative-shaped.
 
-// A solve statement's item list — every spelling of "these equations":
-// comma-separated, a {set}, a \begin{cases} block (a 2-row cases lands
-// as Interval via bracketIntervals), or the one bare node.
 export function underVarDomain(under: MathJson): { v: MathJson; domain?: MathJson } {
   if (!isArray(under)) return { v: under };
   const uh = head(under);
@@ -242,6 +270,10 @@ export function normalizeStatementEqual(
         : ['Assign', lhsN, rhsN];
     };
     if (isSymbolString(lhs)) return mkAssign(lhs);
+    if (isArray(lhs) && ['Subscript', 'Subplus', 'Subminus'].includes(head(lhs) ?? '')) {
+      const target = normalizeExpr(lhs);
+      if (isSymbolString(target)) return mkAssign(target);
+    }
     // x' = rhs / x'' = rhs — a primed-variable assignment, not a
     // `def Prime(x)` (functionDefShape would match the Prime(x) shape).
     if (

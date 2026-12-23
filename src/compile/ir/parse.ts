@@ -1,7 +1,7 @@
 import { ComputeEngine } from '@cortex-js/compute-engine';
-import { applyLatexRules, outputLatex, PRE_PARSE_RULES } from '../latex';
+import { applyLatexRules, outputLatex, PRE_PARSE_RULES, readBraceArg } from '../latex';
 import { pythonSourceNode } from './normalized';
-import { delimiterArgs, head, isArray, isDelimiterGroup, isString, isSymbolString } from './shapes';
+import { delimiterArgs, head, isArray, isDelimiterGroup, isParenTuple, isString, isSymbolString } from './shapes';
 import type { MathJson } from './types';
 
 let engine: ComputeEngine | undefined;
@@ -26,6 +26,11 @@ const PYTHON_SNIPPET_MARK = /^\\mcpsnippet\{(\d+)\}$/;
 // Solve/DSolve/PDESolve heads.
 const SOLVE_STMT_MARK =
   /^\s*\\text\s*\{\s*(solve|dsolve|pdesolve|ode|pde)\s*\}\s*/;
+// Let binds the entire statement that follows the keyword.
+const LET_STMT_MARK =
+  /^\s*(?:\\text\s*\{\s*let\s*\}|\\let(?![a-zA-Z])|let(?=\s|\\ ))(?:\s|\\ )*/;
+// Keep assumption names as text so underscores and commas bypass math parsing.
+const LET_PROPERTIES = /^(.*?)(?:\\text\s*\{\s*is\s+([^{}]*)\}\s*$|\s+is\s+([^{}]*)$)/;
 export function extractPythonBlocks(latex: string): {
   latex: string;
   snippets: string[];
@@ -131,45 +136,15 @@ const forToComprehension = (n: MathJson): MathJson => {
     : ([head(n), ...kids] as MathJson);
 };
 
-// `name = (a,b)` / `name = [a,b]` binds an interval, not a list — CE
-// only mints an Interval node in membership context (`x ∈ (1,2)`), so
-// a 2-element List binding is rewritten here, `(`/`)` endpoints
-// marking open. Longer lists (`B=[1,2,3]`) stay List — a real sequence.
-const intervalBind = (s: string, j: MathJson): MathJson => {
-  if (
-    !isArray(j) ||
-    (head(j) !== 'Assign' && head(j) !== 'Equal') ||
-    // A structured lhs (`(x,y) = (1,2)`) is tuple unpacking, not a bind.
-    !isString(j[1])
-  )
-    return j;
-  const rhs = j[2];
-  if (!isArray(rhs)) return j;
-  let e1: MathJson | undefined;
-  let e2: MathJson | undefined;
-  let lb = '';
-  let rb = '';
-  const seq = isArray(rhs[1]) && head(rhs[1]) === 'Sequence' ? rhs[1] : null;
-  if (head(rhs) === 'Delimiter' && seq && seq.length === 3 && isString(rhs[2])) {
-    // `Delimiter(Sequence(a,b), '(,)')` — the IR itself records the
-    // brackets for paren-delimited pairs.
-    [e1, e2] = [seq[1], seq[2]];
-    const d = rhs[2].replaceAll("'", '').replaceAll(' ', '');
-    [lb, rb] = [d[0] ?? '', d[d.length - 1] ?? ''];
-  } else if (head(rhs) === 'List' && rhs.length === 3) {
-    // `[a,b]` arrives as a bare List — the brackets live in the latex.
-    const eq = s.indexOf('=');
-    if (eq < 0) return j;
-    const tail = s.slice(eq + 1);
-    const l = tail.search(/[(\[]/);
-    const r = tail.search(/[)\]]\s*$/);
-    if (l < 0 || r < 0) return j;
-    [e1, e2, lb, rb] = [rhs[1], rhs[2], tail[l], tail[r]];
-  } else return j;
-  if (!'(['.includes(lb) || !')]'.includes(rb)) return j;
-  const lo = lb === '(' ? (['Open', e1] as MathJson) : e1;
-  const hi = rb === ')' ? (['Open', e2] as MathJson) : e2;
-  return [head(j), j[1], ['Interval', lo, hi]] as MathJson;
+// Keep the raw interval shape for an assigned parenthesized pair.
+// Mixed delimiters are already parsed as Interval by CE.
+const intervalBind = (node: MathJson): MathJson => {
+  if (!isArray(node) || (head(node) !== 'Assign' && head(node) !== 'Equal') ||
+      !isString(node[1])) return node;
+  const rhs = node[2];
+  if (!isParenTuple(rhs) || (rhs[1] as MathJson[]).length !== 3) return node;
+  const [lo, hi] = delimiterArgs(rhs);
+  return [head(node), node[1], ['Interval', ['Open', lo], ['Open', hi]]] as MathJson;
 };
 
 // `\bigcup`/`\bigcap` reach CE as the `\text{mc-*}` marker the
@@ -208,6 +183,24 @@ const bigSetOps = (node: MathJson): MathJson => {
   return out.length === 1 ? (out[0] as MathJson) : ([h, ...out] as MathJson);
 };
 
+// Percent is postfix. Require an explicit operator before an adjacent
+// factor. Walk TeX commands so escaped backslashes and text stay literal.
+const PERCENT_FACTOR = /^\s*(?:[\p{L}\p{N}({\[]|\.\d|\\(?:[({\[]|(?:left|frac|dfrac|tfrac|sqrt|begin|pi|theta|alpha|beta|gamma|phi|sin|cos|tan|log|ln|exp|operatorname|mathrm|mathit)(?![A-Za-z])))/u;
+
+function hasAdjacentPercentFactor(latex: string): boolean {
+  if (!latex.includes('\\%')) return false;
+  const commands = /\\(?:[A-Za-z]+|[^\n])/g;
+  for (let match = commands.exec(latex); match; match = commands.exec(latex)) {
+    if (/^\\(?:text|textbf|textit|textrm|textsf|texttt)$/.test(match[0])) {
+      const group = readBraceArg(latex, commands.lastIndex);
+      if (group) commands.lastIndex = group[1];
+    } else if (match[0] === '\\%' && PERCENT_FACTOR.test(latex.slice(commands.lastIndex))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // Parse a cell's LaTeX into raw MathJSON. Multiple statements become a
 // `["Block", ...]` node so downstream code sees one tree per cell. Parse
 // failures degrade to an Error node — the pipeline reports, never throws.
@@ -217,7 +210,8 @@ export function parseCellLatex(latex: string): MathJson | undefined {
   if (statements.length === 0) return undefined;
   // One statement string -> its raw MathJSON node, with the post-parse
   // rewrites the latex known only here applies.
-  const parseStatement = (s: string): MathJson => {
+  const parseStatement = (s: string, listMode?: BracketMode): MathJson => {
+    if (hasAdjacentPercentFactor(s)) return ['Error', "'percent-missing-operator'"];
     let j: MathJson;
     try {
       // `form: 'raw'` skips CE canonicalization so the user's term order
@@ -231,8 +225,8 @@ export function parseCellLatex(latex: string): MathJson | undefined {
       return ['Error', `'parse-failed'`] as MathJson;
     }
     const jj = bigSetOps(j);
-    return bracketIntervals(
-      intervalBind(s, TEXT_FOR.test(s) ? forToComprehension(jj) : jj),
+    return bracketValues(
+      intervalBind(TEXT_FOR.test(s) ? forToComprehension(jj) : jj), listMode,
     );
   };
   const parsed = statements
@@ -252,6 +246,16 @@ export function parseCellLatex(latex: string): MathJson | undefined {
       // separately, then restore the marker for statement normalization.
       const setPlot = /^\s*\\text\s*\{\s*plot\s*\}\s*(?=(?:\\left\s*)?\\\{)/.exec(s);
       if (setPlot) return ['InvisibleOperator', "'plot'", parseStatement(s.slice(setPlot[0].length))];
+      const letMark = LET_STMT_MARK.exec(s);
+      if (letMark) {
+        const rest = s.slice(letMark[0].length);
+        const properties = LET_PROPERTIES.exec(rest);
+        if (properties) {
+          const name = properties[1].replace(/(?:\s|\\ )+$/, '');
+          return ['LetProperties', parseStatement(name), properties[2] ?? properties[3]] as MathJson;
+        }
+        return ['Let', parseStatement(rest)] as MathJson;
+      }
       // `\text{solve}`/`\text{dsolve}`/`\text{pdesolve}` — strip the
       // marker word and wrap the rest so normalize() can lower it to
       // the Solve/DSolve/PDESolve heads.
@@ -261,9 +265,14 @@ export function parseCellLatex(latex: string): MathJson | undefined {
         return [
           'SolveMark',
           solveMark[1],
-          rest === '' ? undefined : parseStatement(rest),
+          rest === '' ? undefined : parseStatement(rest, 'items'),
         ] as MathJson;
       }
+      // CE treats a bracket immediately after a text literal as an operator.
+      // Parse the bracket-led plot expression separately, including its domain.
+      const bracketPlot = /^\\text\s*\{\s*plot\s*\}(?:\s|\\ )*(?=(?:\\left\s*)?\[)/.exec(s);
+      if (bracketPlot)
+        return ['InvisibleOperator', "'plot'", parseStatement(s.slice(bracketPlot[0].length))];
       return parseStatement(s);
     })
     .filter((n): n is MathJson => n !== undefined);
@@ -280,38 +289,45 @@ export function parseCellLatex(latex: string): MathJson | undefined {
 }
 
 
-const bracketIntervals = (n: MathJson): MathJson => {
-  if (!isArray(n)) return n;
-  const h = head(n);
-  if (h === 'Matrix') return n;
-  if (h === 'List' && n.length === 3)
-    return ['Interval', bracketIntervals(n[1]), bracketIntervals(n[2])];
-  const lhs = n[1];
-  const rhs = n[2];
-  // Destructure target like `[x,y]` / `(x,y)` — the same member check
-  // normalize's Equal fold uses to pick tuple unpacking.
-  const members = isDelimiterGroup(lhs)
-    ? delimiterArgs(lhs)
-    : isArray(lhs) && (head(lhs) === 'List' || head(lhs) === 'Sequence')
-      ? lhs.slice(1)
-      : null;
-  if (
-    (h === 'Equal' || h === 'Assign') &&
-    Array.isArray(members) &&
-    members.length > 1 &&
-    members.every(isSymbolString)
-  ) {
-    // Keep the rhs List's own head so `x, y = [1, 2]` stays unpackable
-    // (Interval isn't iterable), but still rewrite lists inside it.
-    const walked =
-      isArray(rhs) && head(rhs) === 'List' && rhs.length === 3
-        ? ([
-            'List',
-            bracketIntervals(rhs[1]),
-            bracketIntervals(rhs[2]),
-          ] as MathJson)
-        : bracketIntervals(rhs);
-    return [h, lhs, walked] as MathJson;
+type BracketMode = 'value' | 'items' | 'domain';
+
+// CE uses List for bracket literals and for structural containers.
+// Convert value-position brackets here, before normalization introduces
+// its own Lists for statement arguments and comma sequences.
+function bracketValues(node: MathJson, mode: BracketMode = 'value'): MathJson {
+  if (!isArray(node)) return node;
+  const h = head(node);
+  const lhs = node[1];
+  const rhs = node[2];
+  if (h === 'List') {
+    const items = node.slice(1).map((item) => bracketValues(item));
+    if (mode === 'items') return ['List', ...items];
+    if (mode === 'domain' && items.length === 2) return ['Interval', ...items];
+    return ['Matrix', ['List', ['List', ...items]]];
   }
-  return [h, ...n.slice(1).map(bracketIntervals)] as MathJson;
-};
+  if (h === 'Matrix') {
+    return ['Matrix', ...node.slice(1).map((rows) =>
+      head(rows) === 'List' && isArray(rows)
+        ? ['List', ...rows.slice(1).map((row) => bracketValues(row, 'items'))]
+        : rows,
+    )];
+  }
+  if (h === 'Piecewise')
+    return ['Piecewise', ...node.slice(1).map((piece) => bracketValues(piece, 'items'))];
+  if (h === 'Element' || h === 'NotElement')
+    return [h, bracketValues(lhs), bracketValues(rhs, 'domain')];
+  // CE keeps bracket pairs in Cartesian products as Lists, even in
+  // membership context, where they denote intervals.
+  if (mode === 'domain' && (h === 'CircledAst' || h === 'Multiply'))
+    return [h, ...node.slice(1).map((factor) => bracketValues(factor, 'domain'))];
+  if (h === 'Comprehension' && mode === 'items')
+    return [h, bracketValues(lhs, 'items'), bracketValues(rhs)];
+  if (h === 'Equal' || h === 'Assign') {
+    const members = isArray(lhs) && (head(lhs) === 'List' || head(lhs) === 'Sequence')
+      ? lhs.slice(1)
+      : isDelimiterGroup(lhs) ? delimiterArgs(lhs) : [];
+    if (members.length > 1 && members.every(isSymbolString))
+      return [h, lhs, bracketValues(rhs, 'items'), ...node.slice(3).map((item) => bracketValues(item))];
+  }
+  return [h, ...node.slice(1).map((item) => bracketValues(item))] as MathJson;
+}

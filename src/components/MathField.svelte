@@ -25,16 +25,24 @@
 
   onMount(() => {
     const id = cell.id;
+    let active = true;
     const h = attachField(mf, {
       onChange: (latex) => appStore.setLatex(id, latex),
       onNewCell: () => appStore.addCell(id),
+      enterAddsCell: () => appStore.target === 'calculator',
       onMoveOut: (dir) => appStore.moveOut(id, dir),
-      onDeleteOut: () => appStore.deleteFocused(),
+      onDeleteOut: (direction) => appStore.deleteFocused(direction),
       onFocus: () => appStore.noteFocus(id),
       ownsFocus: () => appStore.focusedId === id,
       onCaretContext: (ctx) => {
-        help = ctx;
-        if (ctx) helpShown = ctx;
+        // Focusout can fire synchronously while Svelte is reconciling a
+        // keyed row. Defer the reactive write out of that render phase;
+        // cleanup flips `active` before the microtask for removed rows.
+        queueMicrotask(() => {
+          if (!active) return;
+          help = ctx;
+          if (ctx) helpShown = ctx;
+        });
       },
     });
     handle = h;
@@ -43,6 +51,7 @@
     h.setSmartMode(appStore.smartMode);
     appStore.registerField(id, h);
     return () => {
+      active = false;
       appStore.unregisterField(id);
       h.dispose();
     };

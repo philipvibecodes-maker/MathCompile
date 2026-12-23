@@ -77,8 +77,8 @@ export function readHelpContext(field: HTMLElement): HelpContext | null {
   const cursor = field.querySelector<HTMLElement>('.mq-cursor');
   if (!cursor) return null;
 
-  if (cursor.closest('.mq-matrix')) return 'inside-matrix';
   if (cursor.closest('.mq-latex-command-input')) return 'command-input';
+  if (cursor.closest('.mq-matrix')) return 'inside-matrix';
   // Delimiter metadata comes from the rendered bracket glyphs, including
   // ghost braces. Walk outward so nested tuples/absolute values keep the
   // enclosing set's guidance; command inputs and matrix cells keep theirs.
@@ -184,12 +184,13 @@ export const HELP_ENTRIES: Record<HelpContext, { key: string; does: string }[]> 
       { key: "y' = y", does: 'primes are derivatives' },
       { key: 'y(0) = 1', does: 'initial condition' },
       { key: "y' = z, z' = -y", does: 'ODE system' },
+      { key: 'y_{xxx}', does: 'requires Subscript derivatives' },
     ],
-    // `\text{pdesolve}`/`\text{pde}`: subscripts are partial
-    // derivatives; `u(x,t)` declares the unknown's signature.
+    // `u(x,t)` declares the unknown's signature.
     'in-pdesolve': [
-      { key: 'u_x + u_t = 0', does: 'subscripts are partials' },
-      { key: 'u_{xt}', does: 'mixed partial' },
+      { key: '\\D_x u + \\D_t u = 0', does: 'PDE with partials' },
+      { key: '\\D_{xt} u', does: 'mixed partial' },
+      { key: 'u_{xt}', does: 'requires Subscript derivatives' },
       { key: 'u(x,t)', does: 'declares the unknown' },
     ],
     'in-bounds': [

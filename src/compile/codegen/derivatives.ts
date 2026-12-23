@@ -1,6 +1,6 @@
 import type { MathJson } from '../ir';
 import type { Emission, ExpressionEmitter } from './expression-types';
-import { isArr, isStr, headOf, missingArg } from './nodes';
+import { isHead, isStr, missingArg } from './nodes';
 import { freeNames } from './analysis';
 import { PREC_ATOM } from './precedence';
 
@@ -8,6 +8,7 @@ interface DerivativeEmitter extends ExpressionEmitter {
   fn(name: string): string;
   sym(name: string): string;
   matrixValued(node: MathJson | undefined, minted?: boolean): boolean;
+  matrixShape(node: MathJson | undefined, emitted: string): string | null;
 }
 
 type DerivativeHead = 'D' | 'TotalD' | 'Gradient';
@@ -20,8 +21,9 @@ export function emitDerivative(
         // \frac{d}{dx} f and partials both parse to D(f, x[, n]). The
         // variable is bound for the body's emission (a bound `i` stays
         // a symbol instead of resolving to sp.I).
+        const variables = args.slice(1).filter(isStr);
         return emitter.scope.withLambdaBound(
-          isStr(args[1]) ? [args[1]] : [],
+          variables,
           (): [string, number] => {
             // \frac{df}{dx} — a bare name as the body is a function of
             // the variable, not an independent symbol: `diff(f, x)`
@@ -39,7 +41,7 @@ export function emitDerivative(
               // emission; args[1] is always part of it.
               const call = [
                 ...(emitter.scope.emit.fnArgs.get(args[0]) ?? []),
-                args[1],
+                ...variables,
               ].filter((v, i, a) => a.indexOf(v) === i);
               f = `${emitter.fn(args[0])}(${call.map((a) => emitter.emit(a)).join(', ')})`;
               emitter.scope.noteDepVar(args[0], call);
@@ -56,14 +58,10 @@ export function emitDerivative(
                   `${args[0]} is bound to a value — cannot differentiate`,
                 );
             }
-            const x = emitter.emit(args[1]);
-            return args.length >= 3
-              ? [
-                  `${emitter.sp}diff(${f}, ${x}, ${emitter.emit(args[2])})`,
-                  PREC_ATOM,
-                ]
-              : [`${emitter.sp}diff(${f}, ${x})`, PREC_ATOM];
+            const specs = args.slice(1).map((arg) => emitter.emit(arg));
+            return [`${emitter.sp}diff(${[f, ...specs].join(', ')})`, PREC_ATOM];
           },
+          true,
         );
       }
       case 'TotalD': {
@@ -202,19 +200,26 @@ export function emitDerivative(
         // Multivariate — the Jacobian. `sp.Matrix(...).jacobian` needs a
         // concrete matrix: a scalar body wraps as a 1×1, a matrix
         // literal differentiates its entries directly.
-        const jac =
-          (bodyIsFn || !isArr(body) || headOf(body) !== 'Matrix') &&
-          !emitter.matrixValued(body, true)
-            ? `${emitter.sp}Matrix([${emitted}])`
-            : emitted;
-        let out = `${jac}.jacobian([${vars
-          .map((sv) => emitter.sym(sv))
-          .join(', ')}])`;
-        for (let i = 1; i < order; i++)
-          out = `${out}.jacobian([${vars
-            .map((sv) => emitter.sym(sv))
-            .join(', ')}])`;
-        return [out, PREC_ATOM];
+        const matrix = emitter.matrixValued(body, true);
+        const list = isHead(body, 'List') || isHead(body, 'Tuple') ? body : undefined;
+        // One Jacobian of a scalar is a row, and its Jacobian is the
+        // Hessian. A vector already has a full matrix after one step.
+        if (
+          order > 2 ||
+          (order === 2 && (
+            (matrix && emitter.matrixShape(body, emitted) !== '1, 1') ||
+            (list !== undefined && list.length > 2)
+          ))
+        ) {
+          emitter.scope.flag(
+            'error',
+            `total derivative of order ${order} for this multivariate field requires a higher-rank tensor, which is unsupported`,
+          );
+          return ['', PREC_ATOM];
+        }
+        const jac = matrix ? emitted : `${emitter.sp}Matrix([${emitted}])`;
+        const step = `.jacobian([${vars.map((sv) => emitter.sym(sv)).join(', ')}])`;
+        return [jac + step.repeat(order), PREC_ATOM];
       }
       case 'Gradient': {
         // `\nabla f` — the gradient over the canonical coordinates

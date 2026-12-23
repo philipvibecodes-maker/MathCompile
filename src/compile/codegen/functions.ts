@@ -1,3 +1,4 @@
+import { callableParameters } from '../ir/normalized';
 import { CONSTANTS, INVERSE_FUNCS } from '../notation';
 import type { MathJson } from '../ir';
 import type { Emission, ExpressionEmitter } from './expression-types';
@@ -134,7 +135,7 @@ export function emitFunction(
           });
           return [text, PREC_ATOM];
         }
-        if (isHead(callee, 'Function')) {
+        if (callableParameters(callee) !== undefined) {
           // `(x \mapsto x^2)(3)` — a lambda callee is a real call, not
           // juxtaposed factors (the generic multiply path below would
           // emit `(lambda ...) * 3`, a TypeError at exec).
@@ -241,17 +242,14 @@ export function emitFunction(
         // like operator-bound names: `i \mapsto i^2` binds a plain
         // Symbol — `Lambda(sp.I, …)` can't take the imaginary constant.
         const rawParams = args.slice(1).map((p) => (isStr(p) ? p : 'x'));
-        // lambdaBound pushes before the params' idents mint (a param
-        // named `i` stays a plain Symbol); `bound` pushes after, so the
-        // minted names themselves aren't treated as already-bound.
         return emitter.scope.withLambdaBound(rawParams, () => {
           const params = rawParams.map((p) => emitter.sym(p));
-          return emitter.scope.withBound(rawParams, () => {
-            const body = emitter.emit(args[0]);
-            const sig =
-              params.length === 1 ? params[0] : `(${params.join(', ')})`;
-            return [`${emitter.sp}Lambda(${sig}, ${body})`, PREC_LOW];
-          });
+          const expression = emitter.emit(args[0]);
+          const body = isHead(args[0], 'List') || isHead(args[0], 'Tuple')
+            ? `${emitter.sp}Matrix(${expression})`
+            : expression;
+          const sig = params.length === 1 ? params[0] : `(${params.join(', ')})`;
+          return [`${emitter.sp}Lambda(${sig}, ${body})`, PREC_LOW];
         });
       }
   }

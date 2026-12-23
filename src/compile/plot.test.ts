@@ -74,11 +74,11 @@ describe('plot statement calc codegen', () => {
     expect(code).not.toContain('clean_and_simplify(_mc_plot');
   });
 
-  it('marks the statement plot so it is not display-captured', () => {
+  it('captures the plot marker visibly for the worker result row', () => {
     const prog = compileCellForCalc({
       json: parseCellLatex('\\text{plot} x^2'),
     });
-    expect(prog.statements[0].code).toBe('_mc_plot(x**2)');
+    expect(prog.statements[0].code).toBe('_mc_display_value = _mc_plot(x**2)');
   });
 
   it('\\text{plot} g(x) applies the declared g — it is not g·x', () => {
@@ -86,20 +86,20 @@ describe('plot statement calc codegen', () => {
       { json: parseCellLatex('\\text{def} g(x) = x^2') },
       { json: parseCellLatex('\\text{plot} g(x)') },
     ]);
-    expect(prog.cells[1].statements[0].code).toBe('_mc_plot(g(x))');
+    expect(prog.cells[1].statements[0].code).toBe('_mc_display_value = _mc_plot(g(x))');
   });
 
   it('a \\text{for} domain emits a {var: (lo, hi)} dict argument', () => {
     expect(
       calcCode('\\text{plot} x^2 \\text{ for } x \\in (0, 5)'),
-    ).toBe('_mc_plot(x**2, {"x": (0, 5)})');
+    ).toBe('_mc_display_value = _mc_plot(x**2, {"x": (0, 5)})');
     // Two-sided chains merge; one-sided bounds keep a None end.
     expect(
       calcCode('\\text{plot} x^2 \\text{ for } 0 \\le x \\le 5'),
-    ).toBe('_mc_plot(x**2, {"x": (0, 5)})');
+    ).toBe('_mc_display_value = _mc_plot(x**2, {"x": (0, 5)})');
     expect(
       calcCode('\\text{plot} \\sqrt{x} \\text{ for } x > 0'),
-    ).toBe('_mc_plot(sqrt(x), {"x": (0, None)})');
+    ).toBe('_mc_display_value = _mc_plot(sqrt(x), {"x": (0, None)})');
     // And-joined conditions cover several variables.
     expect(
       calcCode(
@@ -107,7 +107,7 @@ describe('plot statement calc codegen', () => {
           '\\text{ for } u \\in (0,1) \\land v \\in (0, 2\\pi)',
       ),
     ).toBe(
-      '_mc_plot(Matrix([[u], [v], [u + v]]), ' +
+      '_mc_display_value = _mc_plot(Matrix([[u], [v], [u + v]]), ' +
         '{"u": (0, 1), "v": (0, 2 * pi)})',
     );
   });
@@ -115,7 +115,7 @@ describe('plot statement calc codegen', () => {
   it('an unreadable \\text{for} condition flags a note, defaults stand', () => {
     expect(
       calcCode('\\text{plot} x^2 \\text{ for } x \\in \\{1,2,3\\}'),
-    ).toBe('_mc_plot(x**2)');
+    ).toBe('_mc_display_value = _mc_plot(x**2)');
     const out = compileWorksheet(
       [
         {
@@ -394,4 +394,34 @@ describe('plot theming', () => {
     expect(created.scene).toBeUndefined();
     expect(created.dragmode).toBe('pan');
   });
+});
+
+it('plot bounds distinguish Pi from the variable in a chained inequality', () => {
+  const program = compileCellForCalc({
+    json: parseCellLatex(String.raw`\text{plot} x^2 \text{ for } 0<x<\pi`),
+  });
+  expect(program.statements[0].code).toContain('"x": (0, pi)');
+});
+
+it('splits plotted cases into scalar coordinates in both compilation targets', () => {
+  const latex = String.raw`\text{plot}\ \begin{cases}\left(x,y\right)&x<0\\\left(-y,x\right)&x\ \ge0\end{cases}`;
+  const coordX = '_mc_piecewise([(lambda: Lt(x, 0), lambda: x), (lambda: Ge(x, 0), lambda: -y)])';
+  const coordY = '_mc_piecewise([(lambda: Lt(x, 0), lambda: y), (lambda: Ge(x, 0), lambda: x)])';
+  expect(calcCode(latex)).toBe(`_mc_display_value = _mc_plot(Matrix([[${coordX}, ${coordY}]]))`);
+  expect(pyLines(latex)).toContain(
+    `plot_vector_field((${coordX.replaceAll('Lt(', 'sp.Lt(').replaceAll('Ge(', 'sp.Ge(')}, ${coordY.replaceAll('Lt(', 'sp.Lt(').replaceAll('Ge(', 'sp.Ge(')}), (x, -3, 3), (y, -3, 3))`,
+  );
+});
+
+it('plots bracket rows and keeps an explicit domain', () => {
+  expect(calcCode(String.raw`\text{plot} \left[t,t^2\right] \text{ for } t\in[0,2]`))
+    .toBe('_mc_display_value = _mc_plot(Matrix([[t, t**2]]), {"t": (0, 2)})');
+});
+
+it('explains why branches with different numbers of coordinates cannot be plotted', () => {
+  const latex = String.raw`\text{plot} \begin{cases}(x,y)&x<0\\(x,y,x+y)&\text{otherwise}\end{cases}`;
+  const program = compileCellForCalc({ json: parseCellLatex(latex) });
+  expect(program.issues).toEqual([
+    expect.objectContaining({ severity: 'error', message: expect.stringContaining('vectors of the same length') }),
+  ]);
 });

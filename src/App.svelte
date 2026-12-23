@@ -3,8 +3,8 @@
   import { fade } from 'svelte/transition';
   import MathField from './components/MathField.svelte';
   import PythonField from './components/PythonField.svelte';
+  import MarkdownField from './components/MarkdownField.svelte';
   import CalcOutput from './components/CalcOutput.svelte';
-  import CalcIssues from './components/CalcIssues.svelte';
   import CopyButton from './components/CopyButton.svelte';
   import { TARGETS } from './compile/targets';
   import type { TargetId } from './compile/targets';
@@ -12,8 +12,8 @@
   import HelpSearch from './components/HelpSearch.svelte';
   import HowToGuide from './components/HowToGuide.svelte';
   import WorksheetMenu from './components/WorksheetMenu.svelte';
-  import { appStore, THEME_STORAGE_KEY } from './state/store.svelte';
-  import { savePrefs } from './state/persistence';
+  import { appStore } from './state/store.svelte';
+  import { savePrefs, saveTheme } from './state/persistence';
   import { copyableLatex, displayLatex } from './compile/latex';
   import { calcEngine, prewarm } from './calc/calculator.svelte.ts';
   import { buildCommands } from './commands';
@@ -24,15 +24,44 @@
   const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent);
   const userGuidePdf = `${import.meta.env.BASE_URL}user-guide.pdf`;
   let commands = $derived(buildCommands(appStore));
+  const sideBySide = $derived(appStore.target === 'calculator');
+  const evaluates = $derived(sideBySide || appStore.target === 'worksheet');
 
   // Animation knobs live on the store (persisted prefs) so the settings
   // menu applies to every output target; fadeMs is also exported as
   // --fade-ms for CSS mount animations.
   let settingsOpen = $state(false);
 
-  // Output column width (% of the row's flex width) — only the python
-  // target's two-column layout uses it; its .col-resize divider drags it.
+  // All dividers in the two-column layout share one output width.
+  const MIN_OUTPUT_PCT = 15;
+  const MAX_OUTPUT_PCT = 60;
+  const OUTPUT_PCT_STEP = 5;
   let outputPct = $state(50);
+
+  function resizeOutput(pct: number) {
+    outputPct = Math.min(MAX_OUTPUT_PCT, Math.max(MIN_OUTPUT_PCT, pct));
+  }
+
+  function onColResizeKeydown(e: KeyboardEvent) {
+    // The output column is to the right of the divider.
+    switch (e.key) {
+      case 'ArrowLeft':
+        resizeOutput(outputPct + OUTPUT_PCT_STEP);
+        break;
+      case 'ArrowRight':
+        resizeOutput(outputPct - OUTPUT_PCT_STEP);
+        break;
+      case 'Home':
+        resizeOutput(MIN_OUTPUT_PCT);
+        break;
+      case 'End':
+        resizeOutput(MAX_OUTPUT_PCT);
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+  }
 
   function startColDrag(e: PointerEvent) {
     const handle = e.currentTarget as HTMLElement;
@@ -47,7 +76,7 @@
     handle.classList.add('dragging');
     const move = (ev: PointerEvent) => {
       const pct = ((startW + startX - ev.clientX) / rowW) * 100;
-      outputPct = Math.min(60, Math.max(15, pct));
+      resizeOutput(pct);
     };
     const done = () => {
       handle.classList.remove('dragging');
@@ -67,6 +96,7 @@
       ? compileWorksheet(appStore.cells, appStore.target, {
           importAll: appStore.importAll,
           pairTuple: appStore.pairTuple,
+          subscriptDerivatives: appStore.subscriptDerivatives,
         })
       : null,
   );
@@ -197,17 +227,15 @@
   $effect(() => {
     const theme = appStore.darkMode ? 'dark' : 'light';
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem(THEME_STORAGE_KEY, theme);
+    saveTheme(theme);
   });
 
   $effect(() =>
     savePrefs({
       smartMode: appStore.smartMode,
-      target: appStore.target,
       guideOpen: appStore.guideOpen,
       pinnedHelp: appStore.pinnedHelp,
       hiddenHelp: appStore.hiddenHelp,
-      showPlumbing: appStore.showPlumbing,
       importAll: appStore.importAll,
       pairTuple: appStore.pairTuple,
       fadeMs: appStore.fadeMs,
@@ -286,7 +314,7 @@
   <div class="main">
     <section
       class="expr-panel"
-      class:two-col={appStore.target !== 'calculator'}
+      class:two-col={!evaluates}
       style:--output-w={`${outputPct}%`}
     >
       <div class="col-headers">
@@ -327,7 +355,7 @@
           </div>
         </div>
         <div class="col-output-head">
-          {#if appStore.target === 'calculator'}
+          {#if evaluates}
             <!-- Persistent inline chip — swaps its label instead of
                  unmounting, so the header row never changes size. -->
             <span
@@ -388,7 +416,7 @@
                contiguous at the column's right edge, whichever of them
                the target renders (calculator head layout). -->
           <div class="col-head-right">
-          {#if appStore.target === 'python' || appStore.target === 'calculator'}
+          {#if appStore.target === 'python' || evaluates}
             <button
               class="settings-btn"
               title="Settings"
@@ -449,53 +477,6 @@
                       </span>
                     </button>
                   </div>
-                  {#if appStore.target === 'calculator'}
-                    <div class="settings-row">
-                      <label class="option-checkbox">
-                        <input
-                          type="checkbox"
-                          checked={appStore.showPlumbing}
-                          onchange={(e) =>
-                            (appStore.showPlumbing =
-                              e.currentTarget.checked)}
-                        />
-                        display plumbing
-                      </label>
-                      <button
-                        type="button"
-                        class="info-icon"
-                        aria-label="About plumbing"
-                      >
-                        <svg
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          stroke-width="2"
-                          stroke-linecap="round"
-                          aria-hidden="true"
-                        >
-                          <circle cx="12" cy="12" r="9" />
-                          <line x1="12" y1="11" x2="12" y2="16.5" />
-                          <circle
-                            cx="12"
-                            cy="7.5"
-                            r="0.75"
-                            fill="currentColor"
-                          />
-                        </svg>
-                        <span
-                          class="info-tip"
-                          role="tooltip"
-                          aria-hidden="true"
-                        >
-                          Extra code MathCompile adds to capture each
-                          expression's value for rendering (the "e = …"
-                          lines). Not part of the calculation — hidden
-                          by default.
-                        </span>
-                      </button>
-                    </div>
-                  {/if}
                   <div class="settings-row">
                     <label class="target-select">
                       (a,b)
@@ -536,6 +517,18 @@
                         or more elements always make a 1×n matrix.
                       </span>
                     </button>
+                  </div>
+                  <label class="settings-row">
+                    <input
+                      type="checkbox"
+                      checked={appStore.subscriptDerivatives}
+                      onchange={(e) => appStore.setSubscriptDerivatives(e.currentTarget.checked)}
+                      aria-describedby="subscript-derivatives-description"
+                    />
+                    Subscript derivatives
+                  </label>
+                  <div id="subscript-derivatives-description" class="settings-description">
+                    In this worksheet, read uₓ and uₓᵧ as partial derivatives.
                   </div>
                   <label class="fade-slider" title="Code-line fade duration">
                     fade
@@ -618,48 +611,54 @@
             >
             <div
               class="cell-stack"
-              class:flat={appStore.target !== 'calculator'}
+              class:calc-side={sideBySide && cell.kind !== 'markdown'}
+              class:flat={!evaluates}
+              onpointerdown={(e) => {
+                // Blank row space focuses the editor. Keep native pointer
+                // behavior on the editor, results, and output controls.
+                const target = e.target;
+                if (
+                  target instanceof Element &&
+                  target.matches('.cell-stack, .cell-input, .calc-output-body, .calc-rows, .calc-row') &&
+                  !(target.matches('.calc-rows') && target.scrollWidth > target.clientWidth)
+                ) {
+                  e.preventDefault();
+                  appStore.focusCell(cell.id);
+                }
+              }}
             >
-              <div
-                class="cell-input"
-                onpointerdown={(e) => {
-                  // The issue chips and the python textarea need native
-                  // pointer behavior: preventDefault here would kill
-                  // text selection and the copy button's click.
-                  if (
-                    !(e.target as HTMLElement).closest(
-                      'math-field, .calc-issues, .py-field',
-                    )
-                  ) {
-                    e.preventDefault();
-                    appStore.focusCell(cell.id);
-                  }
-                }}
-              >
+              <div class="cell-input">
                 {#if cell.kind === 'python'}
                   <PythonField {cell} />
+                {:else if cell.kind === 'markdown'}
+                  <MarkdownField {cell} />
                 {:else}
                   <MathField {cell} />
                 {/if}
-                {#if appStore.target === 'calculator'}
-                  <CalcIssues {cell} />
-                {/if}
               </div>
-              {#if appStore.target === 'calculator'}
-                <CalcOutput {cell} index={i} />
+              {#if evaluates && cell.kind !== 'markdown'}
+                <CalcOutput {cell} index={i} {sideBySide} />
               {/if}
             </div>
-            {#if appStore.target !== 'calculator'}
+            {#if (appStore.target === 'latex' || appStore.target === 'python') && cell.kind !== 'markdown'}
+              <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (A focusable ARIA separator is a splitter widget.) -->
               <div
                 class="col-resize"
                 role="separator"
+                tabindex="0"
                 aria-orientation="vertical"
                 aria-label="Resize output column"
+                aria-controls={`cell-output-${cell.id}`}
+                aria-valuemin={MIN_OUTPUT_PCT}
+                aria-valuemax={MAX_OUTPUT_PCT}
+                aria-valuenow={Math.round(outputPct)}
+                aria-valuetext={Math.round(outputPct) + '%'}
+                onkeydown={onColResizeKeydown}
                 onpointerdown={startColDrag}
               ></div>
             {/if}
-            {#if appStore.target === 'latex'}
-              <div class="cell-output">
+            {#if cell.kind !== 'markdown' && appStore.target === 'latex'}
+              <div class="cell-output" id={`cell-output-${cell.id}`}>
                 {#if cell.kind === 'python'}
                   <div class="cell-code-body">
                     <code class="cell-python"
@@ -680,8 +679,8 @@
                   >
                 {/if}
               </div>
-            {:else if appStore.target === 'python'}
-              <div class="cell-output cell-code">
+            {:else if cell.kind !== 'markdown' && appStore.target === 'python'}
+              <div class="cell-output cell-code" id={`cell-output-${cell.id}`}>
                 <div class="cell-code-body">
                   <code class="cell-python"
                     >{#each highlightPython(compiled?.importLine ?? '') as tok, j (j)}<span
@@ -740,7 +739,12 @@
               class="expr-delete"
               title="Delete expression"
               aria-label="Delete expression"
-              onclick={() => appStore.removeCell(cell.id)}>×</button
+              onclick={(event) => {
+                const restoreFocus = appStore.focusedId !== cell.id &&
+                  document.activeElement === event.currentTarget;
+                appStore.removeCell(cell.id);
+                if (restoreFocus) appStore.focusCell(appStore.focusedId);
+              }}>×</button
             >
           </li>
         {/each}
@@ -750,7 +754,12 @@
           <button class="add-expr" onclick={() => appStore.addCell()}>
             + Add expression
           </button>
-          <span class="add-hint">Shift+Enter</span>
+          <span class="add-hint">{sideBySide ? 'Enter in math' : 'Shift+Enter'}</span>
+        </div>
+        <div class="add-item">
+          <button class="add-markdown" onclick={() => appStore.addMarkdownCell()}>
+            + Markdown cell
+          </button>
         </div>
         <div class="add-item">
           <button

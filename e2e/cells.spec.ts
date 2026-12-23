@@ -105,6 +105,21 @@ test('editing a cell does not affect its siblings', async () => {
   expect(await cellValue(cell(page, 1))).toBe('b');
 });
 
+test('Shift+Enter focuses the new cell when part of the original is selected', async () => {
+  await cell(page, 0).click();
+  await page.keyboard.type('a+b');
+  await page.keyboard.press('Shift+ArrowLeft');
+  await expect(cell(page, 0).locator('.mq-selection')).toHaveText('b');
+  await expect(cell(page, 0).locator('.mq-editable-field textarea')).toHaveValue('b');
+
+  await page.keyboard.press('Shift+Enter');
+  await expect(page.locator('math-field')).toHaveCount(2);
+  await page.keyboard.type('c');
+  expect(await cellValue(cell(page, 0))).toBe('a+b');
+  expect(await cellValue(cell(page, 1))).toBe('c');
+  expect(await focusedIndex(page)).toBe(1);
+});
+
 test('delete button removes only that cell', async () => {
   await cell(page, 0).click();
   await cell(page, 0).pressSequentially('a', { delay: 40 });
@@ -113,6 +128,21 @@ test('delete button removes only that cell', async () => {
   await page.locator('.expr-delete').first().click();
   await expect(page.locator('math-field')).toHaveCount(1);
   expect(await cellValue(cell(page, 0))).toBe('b');
+  await waitFocusedIndex(page, 0);
+});
+
+test('deleting the focused row transfers focus and subsequent inserts to its neighbor', async () => {
+  await page.keyboard.type('a');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('b');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('c');
+  await focusCell(page, 1);
+  await page.locator('.expr-delete').nth(1).click();
+  await waitFocusedIndex(page, 1);
+  expect(await cellValue(cell(page, 1))).toBe('c');
+  await page.keyboard.press('Alt+Enter');
+  await expect(page.locator('.expr-row').last().locator('.py-input')).toBeFocused();
 });
 
 test('deleting the last remaining cell clears it instead of removing it', async () => {
@@ -138,23 +168,24 @@ test('Backspace in an empty cell removes it and focuses a neighbor',
   await waitFocusedIndex(page, 0);
 });
 
-test('Delete in an empty middle cell removes it and focuses the next cell', async () => {
-  await cell(page, 0).click();
-  await cell(page, 0).pressSequentially('a', { delay: 40 });
-  await page.locator('.add-expr').click();
-  await cell(page, 1).pressSequentially('b', { delay: 40 });
-  // Insert a blank cell between a and b via Shift+Enter on cell 0.
-  await focusCell(page, 0);
-  await page.keyboard.press('Shift+Enter');
-  await expect(page.locator('math-field')).toHaveCount(3);
-  await waitFocusedIndex(page, 1);
-  await page.keyboard.press('Delete');
-  await expect(page.locator('math-field')).toHaveCount(2);
-  expect(await cellValue(cell(page, 0))).toBe('a');
-  expect(await cellValue(cell(page, 1))).toBe('b');
-  // deleteFocused prefers the next cell (the old b), now index 1.
-  await waitFocusedIndex(page, 1);
-});
+for (const [key, focused] of [['Backspace', 0], ['Delete', 1]] as const) {
+  test(`${key} in an empty middle cell focuses the correct neighbor`, async () => {
+    await cell(page, 0).click();
+    await cell(page, 0).pressSequentially('a', { delay: 40 });
+    await page.locator('.add-expr').click();
+    await cell(page, 1).pressSequentially('b', { delay: 40 });
+    // Insert a blank cell between a and b via Shift+Enter on cell 0.
+    await focusCell(page, 0);
+    await page.keyboard.press('Shift+Enter');
+    await expect(page.locator('math-field')).toHaveCount(3);
+    await waitFocusedIndex(page, 1);
+    await page.keyboard.press(key);
+    await expect(page.locator('math-field')).toHaveCount(2);
+    expect(await cellValue(cell(page, 0))).toBe('a');
+    expect(await cellValue(cell(page, 1))).toBe('b');
+    await waitFocusedIndex(page, focused);
+  });
+}
 
 test('Backspace in the only cell just clears it', async () => {
   await cell(page, 0).click();
@@ -219,21 +250,44 @@ test('focusing a cell makes it the target for subsequent commands', async () => 
   expect(await cellValue(cell(page, 2))).toBe('b');
 });
 
-test('copying a multi-line cell puts bare rows on the clipboard', async () => {
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await cell(page, 0).click();
-  await cell(page, 0).pressSequentially('x+1', { delay: 40 });
-  await page.keyboard.press('Enter');
-  await cell(page, 0).pressSequentially('y', { delay: 40 });
-  expect(await cellValue(cell(page, 0))).toBe('\\displaylines{x+1\\\\ y}');
-  await page.keyboard.press('ControlOrMeta+a');
-  await page.keyboard.press('ControlOrMeta+c');
-  // The \displaylines wrapper is an editing artifact — the clipboard
-  // holds one text line per row.
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    'x+1\\\\\ny',
-  );
-});
+for (const { action, shortcut } of [
+  { action: 'Copy', shortcut: 'ControlOrMeta+c' },
+  { action: 'Cut', shortcut: 'ControlOrMeta+x' },
+]) {
+  test(action + ' preserves editable rows on paste and exports bare text', async () => {
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    const source = cell(page, 0);
+    const pasted = cell(page, 1);
+    await source.click();
+    await source.pressSequentially('x+1', { delay: 40 });
+    await page.keyboard.press('Enter');
+    await source.pressSequentially('y', { delay: 40 });
+    const original = '\\displaylines{x+1\\\\ y}';
+    expect(await cellValue(source)).toBe(original);
+
+    await page.locator('.add-expr').click();
+    await focusCell(page, 0);
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press(shortcut);
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(
+      'x+1\\\\\ny',
+    );
+    await expect.poll(() => cellValue(source)).toBe(action === 'Cut' ? '' : original);
+
+    await focusCell(page, 1);
+    await page.keyboard.press('ControlOrMeta+v');
+    await expect(pasted.locator('.mq-editable-field .mq-displaylines tr')).toHaveCount(2);
+    expect(await cellValue(pasted)).toBe(original);
+    await expect(pasted.locator('.mq-editable-field .mq-displaylines tr').last().locator('.mq-cursor')).toBeVisible();
+    await page.keyboard.type('z');
+    expect(await cellValue(pasted)).toBe('\\displaylines{x+1\\\\ yz}');
+
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.press('End');
+    await page.keyboard.type('+2');
+    expect(await cellValue(pasted)).toBe('\\displaylines{x+1+2\\\\ yz}');
+  });
+}
 
 test('clicking another cell transfers focus', async () => {
   await cell(page, 0).click();

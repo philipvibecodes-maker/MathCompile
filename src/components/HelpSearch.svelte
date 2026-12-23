@@ -86,6 +86,7 @@
   let results = $derived(searchTopics(activeQuery));
   let rows = $derived(activeQuery ? results : listed);
   let sel = $derived(Math.min(index, rows.length - 1));
+  let canInsert = $derived(appStore.helpSearchOpen && appStore.canInsertHelpLatex());
 
   // Runs of matched characters (same scan fuzzyScore uses) wrapped as
   // segments so the row can mark up the parts the query hit.
@@ -327,6 +328,8 @@
         <div class="help-empty">No matching help topics</div>
       {/each}
     </div>
-    <div class="help-foot">↑↓ navigate · Enter insert · ⇧Enter pin · Esc close</div>
+    <div class="help-foot">
+      ↑↓ navigate · {canInsert ? 'Enter insert · ⇧Enter pin' : 'Enter pin'} · Esc close
+    </div>
   </div>
 </div>

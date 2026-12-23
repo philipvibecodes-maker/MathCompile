@@ -129,7 +129,7 @@ export function compileWorksheet(
       message: `cell ${n.cell + 1}: ${n.message}`,
     });
   }
-  // Advisory definition history spans the worksheet, while each exported
+  // Immutable definition history spans the worksheet, while each exported
   // cell still gets independent execution/type/name-allocation state.
   const definitions = new Set<string>();
   const cellBodies = perCell.map((r, i) => {
@@ -155,12 +155,16 @@ export function compileWorksheet(
     );
     scope.beginCell(i, issues);
     const lines = cellStatements(r.ir, scope);
-    // The standalone cell script inlines every python def it calls —
-    // `relu(x)` emits the real call, so the script needs the source.
-    const pySrc = [...scope.py.usedSrcs]
-      .map((s) => pyRegistry.sources[s])
-      .sort((a, b) => a.cell - b.cell)
-      .map((s) => s.code);
+    // Recreate the Python namespace of a cell that calls worksheet Python.
+    // Earlier snippets can contribute imports, globals and transitive helpers,
+    // even when defined after the directly called function. Replay them in
+    // worksheet order. The cell's own snippets already appear in its body.
+    let through = i;
+    for (const src of scope.py.usedSrcs)
+      through = Math.max(through, pyRegistry.sources[src].cell);
+    const pySrc = scope.py.usedSrcs.size === 0 ? [] : pyRegistry.sources
+      .filter(({ cell }) => cell <= through && cell !== i)
+      .map(({ code }) => code);
     return { lines, pySrc };
   });
   const cellLines = cellBodies.map(({ lines, pySrc }) =>
@@ -224,7 +228,8 @@ export function compileCellsForCalc(
   const qualified = opts.importAll === false;
   // Python-cell defs register worksheet-wide so a call above its def
   // resolves (with the ordering note) instead of minting a stub.
-  const pyRegistry = collectPyFns(opts.worksheetCells ?? cells);
+  const worksheetCells = opts.worksheetCells ?? cells;
+  const pyRegistry = collectPyFns(worksheetCells);
   const pyNames = new Set(pyRegistry.fns.keys());
   const scope = new Scope(
     qualified,
@@ -236,6 +241,8 @@ export function compileCellsForCalc(
     0,
     'calc',
     pyRegistry.fns,
+    new Set<string>(),
+    pyRegistry.sources.length > 0 || worksheetCells.some((cell) => cell.kind === 'python'),
   );
   return {
     // The CALC_RUNTIME_PY block defines the mc_* helpers the statements
@@ -290,6 +297,8 @@ export function compileCellForCalc(
     0,
     'calc',
     pyRegistry.fns,
+    new Set<string>(),
+    pyRegistry.sources.length > 0 || cell.kind === 'python',
   );
   const c = compileCellInScope(ir, issues, scope, 0);
   return {

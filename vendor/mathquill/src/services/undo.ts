@@ -128,14 +128,20 @@ class Controller_undo extends Controller_latex {
 
   private restoreHistoryEntry(entry: UndoEntry) {
     this.suspendHistory++;
+    this.restoringHistory = true;
     try {
       this.renderLatexMath(entry.latex);
+      this.lastEdit = entry;
+      restoreCaretPath(this.getControllerSelf(), entry.caret);
+      this.cursor.show();
+      // A full rebuild can reflow the root more than once, while the
+      // trailing-number fast path never reflows it.
+      this.restoringHistory = false;
+      this.handle('edit');
     } finally {
+      this.restoringHistory = false;
       this.suspendHistory--;
     }
-    this.lastEdit = entry;
-    restoreCaretPath(this.getControllerSelf(), entry.caret);
-    this.cursor.show();
   }
 }
 

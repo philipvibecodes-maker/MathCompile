@@ -84,6 +84,50 @@ test('renaming and deleting worksheets in the menu', async () => {
   ).toHaveCount(0);
 });
 
+test('Escape dismisses the worksheet menu and returns focus to its trigger', async () => {
+  await openMenu(page);
+  await page.getByRole('menuitem', { name: 'Worksheet 1' }).focus();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.worksheets-menu')).toBeHidden();
+  await expect(page.locator('.worksheets-btn')).toBeFocused();
+
+  await openMenu(page);
+  await page.getByRole('button', { name: 'Rename Worksheet 1' }).click();
+  await page.locator('.ws-rename').fill('Discard this name');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.worksheets-current')).toHaveText('Worksheet 1');
+  await expect(page.locator('.worksheets-btn')).toBeFocused();
+});
+
+test('choosing the active or a different worksheet focuses its editor', async () => {
+  const mathInput = page.getByRole('textbox', { name: /^Math Input:/ });
+  const pythonInput = page.locator('.py-input');
+  const choose = async (name: string) => {
+    await openMenu(page);
+    await page.getByRole('menuitem', { name, exact: true }).click();
+    await expect(page.locator('.worksheets-menu')).toBeHidden();
+  };
+
+  await choose('Worksheet 1');
+  await expect(mathInput).toBeFocused();
+  await page.keyboard.type('2');
+  expect(await cellValue(cell(page, 0))).toBe('2');
+  await openMenu(page);
+  await page.getByRole('menuitem', { name: '+ New worksheet' }).click();
+  await page.keyboard.press('Alt+m');
+  await expect(pythonInput).toBeFocused();
+
+  await choose('Worksheet 2');
+  await expect(pythonInput).toBeFocused();
+  await page.keyboard.type('x=1');
+  await expect(pythonInput).toHaveValue('x=1');
+  await choose('Worksheet 1');
+  await expect(mathInput).toBeFocused();
+  await choose('Worksheet 2');
+  await expect(pythonInput).toBeFocused();
+  await expect(pythonInput).toHaveValue('x=1');
+});
+
 test('save to file downloads a .mathcompile.json that opens back', async () => {
   await cell(page, 0).pressSequentially('x+1', { delay: 40 });
   await waitStored(page, 'x+1');
@@ -103,11 +147,11 @@ test('save to file downloads a .mathcompile.json that opens back', async () => {
   // The display name comes from the file name, not the embedded name.
   await openMenu(page);
   await page.locator('.ws-file').setInputFiles({
-    name: 'back.mathcompile.json',
+    name: 'back.json.mathcompile.json',
     mimeType: 'application/json',
     buffer: Buffer.from(text),
   });
-  await expect(page.locator('.worksheets-current')).toHaveText('back');
+  await expect(page.locator('.worksheets-current')).toHaveText('back.json');
   expect(await cellValue(cell(page, 0))).toBe('x+1');
 });
 

@@ -23,6 +23,10 @@ targets immediately.
   cells — and in `\python{…}` blocks inside math cells — are collected
   into a function registry. A call written in a math cell then routes
   to that definition instead of minting an abstract `sp.Function`.
+- In the calculator, a new math binding reports an error if its Python
+  name is already in the worksheet namespace. This includes names
+  introduced implicitly by an expression such as `a + 1`. To use a
+  Python value in math, return it from a registered Python function.
 - SymPy is already imported into the shared namespace before your cell
   runs. **By default the worksheet execs `from sympy import *`** — bare
   names like `Symbol`, `sin`, `Matrix`, `oo` are in scope with no
@@ -64,7 +68,7 @@ Write the call as an **upright name applied in parentheses**:
   | `x^2 + 1`, `a b` | `Expr` (`Add`/`Mul`/`Pow`/…) |
   | `\sin(x)`, `\sqrt{2}` | evaluated SymPy objects (`sin(x)`, `sqrt(2)`) |
   | `[1,2,3]`, `\begin{pmatrix}1\\2\end{pmatrix}` | `sp.Matrix` (dense) |
-  | a name declared `A \in \mathbb{R}^{m\times n}` | `MatrixSymbol` |
+  | a name declared `let A \in \mathbb{R}^{m\times n}` | `MatrixSymbol` |
   | `(a,b)` in interval mode | `Interval` |
   | `\{1,2\}` | `FiniteSet` |
 

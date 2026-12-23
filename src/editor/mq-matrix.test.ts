@@ -10,11 +10,33 @@ import {
 // Port of e2e/matrix.spec.ts — the vendored environments patch exercised
 // through the app's <math-field> wiring. Everything serialization- and
 // DOM-structure-level works headless (.mq-matrix tr/td counts included).
-// Left e2e: the border-spacing/padding assert (needs real stylesheets).
 
 const ed = (el: HTMLElement) => el.querySelector('.mq-editable-field')!;
 
 describe('matrix environments', () => {
+  it('uses only outer displaylines as worksheet line anchors', () => {
+    const { el, mq, handle } = mountAppField();
+    const gathered = String.raw`\begin{gathered}a\\b\end{gathered}`;
+    el.value = gathered;
+    expect(handle.lineAnchors()).toHaveLength(1);
+
+    for (const grid of [
+      gathered,
+      String.raw`\begin{cases}a&x>0\\b&x<0\end{cases}`,
+      String.raw`\begin{pmatrix}a&b\\c&d\end{pmatrix}`,
+    ]) {
+      el.value = String.raw`\displaylines{x\\${grid}\\z}`;
+      expect(handle.lineAnchors()).toHaveLength(3);
+      mq.keystroke('Ctrl-A');
+      expect(ed(el).querySelector('.mq-root-block > .mq-selection > .mq-displaylines'))
+        .not.toBeNull();
+      expect(handle.lineAnchors()).toHaveLength(3);
+    }
+
+    el.value = String.raw`\displaylines{x\\y}^{2}`;
+    expect(handle.lineAnchors()).toHaveLength(1);
+  });
+
   it('\\begin{matrix} renders as a table inside the cell', () => {
     const { el } = mountAppField();
     el.value = '\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}';

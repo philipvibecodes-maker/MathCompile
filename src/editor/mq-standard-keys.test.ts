@@ -108,4 +108,28 @@ describe('undo history', () => {
     mq.keystroke('Ctrl-Z');
     expect(el.value).toBe('xy');
   });
+
+  it.each([
+    ['1', '2', '21'],
+    ['1+3', '2', '1+23'],
+    ['1.2', '3', '1.32'],
+    ['1', '-', '-1'],
+    ['1', '2+', '2+1'],
+  ])('publishes one edit when undoing and redoing in %s after typing %s', (before, typed, after) => {
+    const { el, mq, events } = mountAppField();
+    el.value = before;
+    mq.keystroke('Left');
+    type(mq, typed);
+    expect(el.value).toBe(after);
+
+    events.length = 0;
+    mq.keystroke('Ctrl-Z');
+    expect(el.value).toBe(before);
+    expect(events.filter(event => event === 'change')).toEqual(['change']);
+
+    events.length = 0;
+    mq.keystroke('Ctrl-Shift-Z');
+    expect(el.value).toBe(after);
+    expect(events.filter(event => event === 'change')).toEqual(['change']);
+  });
 });

@@ -42,6 +42,9 @@ class EveryTick<Args extends unknown[] = []> {
  * with here, and if necessary, the API updated.
  ************************************************/
 var saneKeyboardEvents = (function () {
+  const latexClipboardType = 'application/x-latex';
+  const displayLinesPrefix = '\\displaylines{';
+
   // The following [key values][1] map was compiled from the
   // [DOM3 Events appendix section on key codes][2] and
   // [a widely cited report on cross-browser tests of key codes][3],
@@ -354,6 +357,21 @@ var saneKeyboardEvents = (function () {
         if (earlyReturn) return;
       }
 
+      // MATHCOMPILE: preserve the editable row grid when the clipboard
+      // carries the original LaTeX. Text destinations keep the plain form.
+      const latex = clipboardEvent?.clipboardData?.getData(latexClipboardType);
+      if (
+        latex?.startsWith(displayLinesPrefix) &&
+        controller.KIND_OF_MQ !== 'TextField' &&
+        !controller.options.statelessClipboard &&
+        !controller.cursor.parent.isTextBlock()
+      ) {
+        clipboardEvent?.preventDefault();
+        if (textarea instanceof HTMLTextAreaElement) textarea.value = '';
+        controller.paste(latex);
+        return;
+      }
+
       everyTick.listen(function pastedText() {
         if (!(textarea instanceof HTMLTextAreaElement)) return;
         var text = textarea.value;
@@ -366,17 +384,13 @@ var saneKeyboardEvents = (function () {
       everyTick.trigger(e);
     }
 
-    // MATHCOMPILE: a selection covering a whole \displaylines grid
-    // copies the wrapper verbatim; it's an editing artifact, not part
-    // of the expression, so the clipboard gets one text line per row
-    // (`a\\\nb`). Only top-level `\\` pairs are row separators — `\\`
-    // inside braced groups or a \begin{…}…\end{…} environment stays
-    // on its row.
+    // MATHCOMPILE: the plain-text flavor omits the outer \displaylines
+    // wrapper. Only top-level \\ pairs become text line breaks; nested
+    // groups and \begin{…}…\end{…} environments stay on their row.
     function unwrapDisplaylines(text: string): string {
-      const prefix = '\\displaylines{';
-      if (!text.startsWith(prefix)) return text;
+      if (!text.startsWith(displayLinesPrefix)) return text;
       let depth = 0;
-      for (let i = prefix.length - 1; i < text.length; i++) {
+      for (let i = displayLinesPrefix.length - 1; i < text.length; i++) {
         const ch = text[i];
         if (ch === '{') depth++;
         else if (ch === '}') {
@@ -384,7 +398,7 @@ var saneKeyboardEvents = (function () {
           if (depth === 0) {
             // only a wrapper covering the whole string unwraps
             if (i !== text.length - 1) return text;
-            const inner = text.slice(prefix.length, i);
+            const inner = text.slice(displayLinesPrefix.length, i);
             let out = '';
             depth = 0;
             // \begin{env}…\end{env} rows keep their inner \\ separators
@@ -416,11 +430,11 @@ var saneKeyboardEvents = (function () {
       if (e?.clipboardData) {
         const selection = controller.exportLatexSelection().selection;
         if (selection.startIndex !== selection.endIndex) {
-          const text = unwrapDisplaylines(
-            selection.latex.slice(selection.startIndex, selection.endIndex)
+          const latex = selection.latex.slice(
+            selection.startIndex, selection.endIndex
           );
-          e.clipboardData.setData('text/plain', text);
-          e.clipboardData.setData('application/x-latex', text);
+          e.clipboardData.setData('text/plain', unwrapDisplaylines(latex));
+          e.clipboardData.setData(latexClipboardType, latex);
           e.preventDefault();
         }
       }

@@ -72,6 +72,47 @@ test(
   },
 );
 
+test('the output divider can be tabbed to and resized with keys or a pointer', async () => {
+  await page.keyboard.type('1+2');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('x');
+  await cell(page, 0).focus();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.press('Tab');
+
+  const dividers = page.getByRole('separator', { name: 'Resize output column' });
+  const divider = dividers.first();
+  const output = page.locator('.cell-output').first();
+  const width = () => output.evaluate(el => el.getBoundingClientRect().width);
+  await expect(divider).toBeFocused();
+  await expect(divider).toHaveAttribute('aria-valuemin', '15');
+  await expect(divider).toHaveAttribute('aria-valuemax', '60');
+  await expect(divider).toHaveAttribute('aria-controls', (await output.getAttribute('id'))!);
+  const startWidth = await width();
+  await page.keyboard.press('ArrowLeft');
+  await expect(divider).toHaveAttribute('aria-valuenow', '55');
+  await expect(dividers.last()).toHaveAttribute('aria-valuenow', '55');
+  await expect.poll(width).toBeGreaterThan(startWidth);
+  await page.keyboard.press('ArrowRight');
+  await expect(divider).toHaveAttribute('aria-valuenow', '50');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowRight');
+  await expect(divider).toHaveAttribute('aria-valuenow', '15');
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowLeft');
+  await expect(divider).toHaveAttribute('aria-valuenow', '60');
+
+  const maxWidth = await width();
+  const { x, y, height } = (await divider.boundingBox())!;
+  await page.mouse.move(x + 2, y + height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x + 52, y + height / 2);
+  await page.mouse.up();
+  await expect.poll(width).toBeLessThan(maxWidth);
+  await expect(dividers.last()).toHaveAttribute('aria-valuenow', (await divider.getAttribute('aria-valuenow'))!);
+  await expect(page.locator('.cell-latex').first()).toHaveText('1+2');
+});
+
 test('output select sits at the right end of the output column', async () => {
   const colHead = page.locator('.col-output-head');
   const select = colHead.locator('.target-select');
@@ -85,10 +126,11 @@ test('output select sits at the right end of the output column', async () => {
   expect(sel!.x + sel!.width).toBeGreaterThan(head!.x + head!.width - 12);
 });
 
-test('target select offers all codegen targets, calc+python enabled', async () => {
+test('target select offers both evaluation modes and enabled exports', async () => {
   await expect(page.locator('.target-select option')).toHaveText([
     'LaTeX',
     'Calculator',
+    'Worksheet',
     'Python',
     'JavaScript',
     'GLSL',
@@ -103,6 +145,7 @@ test('target select offers all codegen targets, calc+python enabled', async () =
   expect(disabled).toEqual([
     ['latex', false],
     ['calculator', false],
+    ['worksheet', false],
     ['python', false],
     ['javascript', true],
     ['glsl', true],
@@ -121,7 +164,7 @@ test('smart mode checkbox drives the math-field autoCommands option', async () =
   expect(await smartModeOn(page)).toBe(true);
 });
 
-test('calculator output stacks beneath its input; latex and python keep two columns', async () => {
+test('calculator output follows its input; latex and python keep resizable columns', async () => {
   test.setTimeout(120_000); // cold engine boot on this page
   await cell(page, 0).click();
   await cell(page, 0).pressSequentially('x+1', { delay: 40 });
@@ -144,8 +187,7 @@ test('calculator output stacks beneath its input; latex and python keep two colu
     await expect(page.locator('.col-resize').first()).toBeVisible();
   }
 
-  // The calculator's rows stack directly beneath the input cell at the
-  // same left edge — the notebook layout.
+  // The calculator answer starts beside the expression with space for the operator.
   await setTarget(page, 'calculator');
   await expect(
     page.locator('.calc-row .calc-math').first(),
@@ -155,14 +197,32 @@ test('calculator output stacks beneath its input; latex and python keep two colu
     .first()
     .boundingBox();
   const output = await page
-    .locator('.expr-row .calc-output')
+    .locator('.expr-row .calc-output-body')
     .first()
     .boundingBox();
   expect(input && output).toBeTruthy();
-  expect(output!.y).toBeGreaterThanOrEqual(input!.y + input!.height - 1);
-  expect(Math.abs(output!.x - input!.x)).toBeLessThanOrEqual(1);
-  expect(Math.abs(output!.width - input!.width)).toBeLessThanOrEqual(2);
+  expect(output!.y).toBeLessThan(input!.y + input!.height);
+  const gap = output!.x - input!.x - input!.width;
+  expect(gap).toBeGreaterThanOrEqual(20);
   await expect(page.locator('.col-resize')).toHaveCount(0);
+
+  await expect(page.locator('.calc-rows').first()).toHaveCSS('overflow-y', 'hidden');
+
+  const surface = page.locator('.calc-side').first();
+  const styles = await surface.evaluate((el) => ({
+    fieldBorder: getComputedStyle(el.querySelector('math-field')!).borderTopWidth,
+    surfaceBackground: getComputedStyle(el).backgroundColor,
+    answerBackground: getComputedStyle(el.querySelector('.calc-row-content')!).backgroundColor,
+  }));
+  expect(styles.fieldBorder).toBe('0px');
+  expect(styles.answerBackground).not.toBe('rgba(0, 0, 0, 0)');
+  expect(styles.answerBackground).not.toBe(styles.surfaceBackground);
+
+  const bounds = (await surface.boundingBox())!;
+  await surface.click({ position: { x: bounds.width - 16, y: 12 } });
+  await expect.poll(() => cell(page, 0).evaluate(
+    (el) => el.contains(document.activeElement),
+  )).toBe(true);
 });
 
 test('latex target shows per-cell output with a copy button',
@@ -252,7 +312,7 @@ test('Python output spells sign subscripts as readable identifiers', async () =>
   await expect(output).toContainText('x_minus_ - x_plus_');
 });
 
-test('Python output warns when another cell redefines a variable', async () => {
+test('Python output rejects a second math binding', async () => {
   await cell(page, 0).evaluate((el) => {
     (el as { value: string }).value = 'a=2';
   });
@@ -262,8 +322,8 @@ test('Python output warns when another cell redefines a variable', async () => {
   });
   await setTarget(page, 'python');
   const row = page.locator('.expr-row').nth(1);
-  await expect(row.locator('.cell-python')).toContainText('a = 3');
-  await expect(row.locator('.cell-issues')).toContainText('Warning: "a" is redefined');
+  await expect(row.locator('.cell-python')).not.toContainText('a = 3');
+  await expect(row.locator('.cell-issues')).toContainText('math bindings are immutable');
 });
 
 // \antid is an insertion alias for a boundless indefinite ∫ — the latex
@@ -399,4 +459,45 @@ test('latex output shows multi-line cells as separate lines', async () => {
     .first()
     .evaluate((el) => el.textContent);
   expect(text).toBe('x\\\\\ny');
+});
+
+test('let declares an assumption while a bare comparison stays symbolic', async () => {
+  await setTarget(page, 'python');
+  await cell(page, 0).pressSequentially('a>0');
+  const output = page.locator('.cell-python').first();
+  await expect(output).toContainText('Symbol("a")');
+  await expect(output).toContainText('Gt(a, 0)');
+
+  await clearFirstCell(page);
+  await cell(page, 0).pressSequentially('leta>0');
+  await expect(output).toContainText('Symbol("a", positive=True)');
+});
+
+test('subscript derivatives are opt-in per worksheet, while explicit partials always work', async () => {
+  const output = page.locator('.cell-python').first();
+  const toggle = page.getByRole('checkbox', { name: 'Subscript derivatives' });
+  await cell(page, 0).evaluate((el) => {
+    (el as { value: string }).value = 'u_{xy}=0';
+  });
+  await setTarget(page, 'python');
+  await expect(output).toContainText('u_xy = Integer(0)');
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  await expect(output).toContainText('diff(u(x, y), x, y)');
+  await expect(page.locator('.cell-issues')).toContainText('u_xy is a partial derivative');
+
+  await page.reload();
+  await expect(output).toContainText('diff(u(x, y), x, y)');
+  await page.locator('.worksheets-btn').click();
+  await page.locator('.ws-action', { hasText: 'New worksheet' }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(toggle).not.toBeChecked();
+  await page.getByRole('button', { name: 'Close settings' }).click();
+
+  await cell(page, 0).evaluate((el) => {
+    (el as { value: string }).value = String.raw`\D_{xy} u`;
+  });
+  await expect(output).toContainText('diff(u(x, y), x, y)');
 });

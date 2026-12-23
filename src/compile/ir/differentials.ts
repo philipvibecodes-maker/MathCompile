@@ -185,25 +185,8 @@ export const tdQuotient = (
 export const hasTotalDMark = (v: MathJson): boolean =>
   isTotalDMark(v) || (isArray(v) && v.some((c) => hasTotalDMark(c)));
 
-// Fold the `\D` (`\text{D}`) operator inside a juxtaposition — runs on
-// the RAW factor list since norming would unquote the mark. The
-// notation is asymmetric: bare `\D f` / `\D(f)` is the TOTAL
-// derivative — the Jacobian, which takes no variable — while `\D_x f`
-// is a PARTIAL in x and folds to the ordinary D head. `\frac{\D}{\D}`
-// is not the notation: it still folds to TotalD with a variable so
-// codegen can flag it.
-export const foldTotalD = (
-  rawArgs: MathJson[],
-  ctx: Pick<NormalizeCtx, 'norm'>,
-): MathJson | null => {
-  const normVar = (v: MathJson): MathJson => ctx.norm(v, false, false, true);
-  const bodyOf = (parts: MathJson[]): MathJson =>
-    parts.length === 1
-      ? ctx.norm(parts[0])
-      : (['Multiply', ...parts.map((n) => ctx.norm(n))] as MathJson);
-  const first = rawArgs[0];
-  // `\D_x f` / `\D_x^2 f` — a PARTIAL in x: the ordinary D head, so
-  // other symbols stay constants.
+// A compact letter subscript lists differentiation variables in order.
+export const partialDOperator = (first: MathJson | undefined) => {
   const sub =
     isArray(first) &&
     head(first) === 'Subscript' &&
@@ -219,10 +202,46 @@ export const foldTotalD = (
           isTotalDMark(first[1][1])
         ? { x: first[1][2], order: first[2] as MathJson | undefined }
         : null;
-  if (sub !== null && rawArgs.length > 1)
-    return sub.order !== undefined
-      ? ['D', bodyOf(rawArgs.slice(1)), normVar(sub.x), ctx.norm(sub.order)]
-      : ['D', bodyOf(rawArgs.slice(1)), normVar(sub.x)];
+  if (sub === null) return null;
+  const x = sub.x;
+  const letters = isArray(x) &&
+    (head(x) === 'InvisibleOperator' || head(x) === 'Multiply') &&
+    x.slice(1).every((v) => isString(v) && /^[a-zA-Z]$/.test(v));
+  return { vars: letters ? x.slice(1) : [x], order: sub.order };
+};
+
+export const shorthandPartial = (name: string): [string, ...string[]] | null => {
+  const match = /^([A-Za-z]+)_([A-Za-z]{1,3})$/.exec(name);
+  return match ? [match[1], ...match[2]] : null;
+};
+
+// Fold the `\D` (`\text{D}`) operator inside a juxtaposition — runs on
+// the RAW factor list since norming would unquote the mark. The
+// notation is asymmetric: bare `\D f` / `\D(f)` is the TOTAL
+// derivative — the Jacobian, which takes no variable — while `\D_x f`
+// and `\D_{xy} f` fold to the ordinary D head. `\frac{\D}{\D}`
+// is not the notation: it still folds to TotalD with a variable so
+// codegen can flag it.
+export const foldTotalD = (
+  rawArgs: MathJson[],
+  ctx: Pick<NormalizeCtx, 'norm' | 'issue'>,
+): MathJson | null => {
+  const normVar = (v: MathJson): MathJson => ctx.norm(v, false, false, true);
+  const bodyOf = (parts: MathJson[]): MathJson =>
+    parts.length === 1
+      ? ctx.norm(parts[0])
+      : (['Multiply', ...parts.map((n) => ctx.norm(n))] as MathJson);
+  const first = rawArgs[0];
+  const partial = partialDOperator(first);
+  if (partial !== null && rawArgs.length > 1) {
+    const vars = partial.vars.map(normVar);
+    // Keep the order operand for the single-variable spelling.
+    if (partial.order !== undefined && vars.length === 1)
+      return ['D', bodyOf(rawArgs.slice(1)), vars[0], ctx.norm(partial.order)];
+    if (partial.order !== undefined)
+      ctx.issue('error', 'Write each differentiation variable in the subscript when using multiple variables');
+    return ['D', bodyOf(rawArgs.slice(1)), ...vars];
+  }
   // `\D f` / `\D^2 f` — a bare mark: the TOTAL derivative (Jacobian),
   // no variable. 'Nothing' holds the var slot so a following slot can
   // carry the order without colliding with the fraction form's var.

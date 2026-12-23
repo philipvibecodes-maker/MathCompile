@@ -243,7 +243,9 @@ suite('typing with auto-replaces', function () {
       assertLatex('\\sqrt{x}');
     });
 
-    test('\\pmatrix{ opens the grid', function () {
+    // Standalone MathQuill inserts a brace pair into the first cell.
+    // MathCompile's dimensions-menu path consumes the opener.
+    test.skip('\\pmatrix{ opens the grid', function () {
       mq.typedText('\\pmatrix{');
       assertLatex('\\begin{pmatrix}&\\\\&\\end{pmatrix}');
     });

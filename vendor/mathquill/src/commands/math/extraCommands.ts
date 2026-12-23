@@ -375,8 +375,8 @@ LatexCmds.pod = () =>
     ),
     ['(', ')']
   );
-LatexCmds.bmod = bindBinaryOperator('\\bmod ', 'mod', 'binary mod');
-LatexCmds.mod = bindBinaryOperator('\\mod ', 'mod', 'mod');
+// Both command names insert the same binary operator and serialize as \bmod.
+LatexCmds.mod = LatexCmds.bmod = bindBinaryOperator('\\bmod ', 'mod', 'binary mod');
 
 //======================================================================
 //  Integrals — boundless signs (\iint \antid \oiint \oiiint \iiint …)
@@ -697,8 +697,24 @@ LatexCmds.cancelto = () =>
     '\\cancelto',
     new DOMView(2, (blocks) =>
       h('span', { class: 'mq-non-leaf mq-cancel mq-cancelto' }, [
-        h.block('span', { class: 'mq-cancelto-arrow' }, blocks[0]),
-        h.block('span', {}, blocks[1])
+        h.block('span', { class: 'mq-cancelto-target' }, blocks[0]),
+        h('span', { class: 'mq-cancelto-expression' }, [
+          h.block('span', {}, blocks[1]),
+          h(
+            'svg',
+            {
+              'aria-hidden': 'true',
+              preserveAspectRatio: 'none',
+              viewBox: '0 0 100 100'
+            },
+            [
+              h('path', {
+                d: 'M 3 95 L 96 5 M 84 5 L 96 5 L 96 20',
+                'vector-effect': 'non-scaling-stroke'
+              })
+            ]
+          )
+        ])
       ])
     )
   );
@@ -1453,6 +1469,20 @@ LatexCmds.gradient = () =>
     h('span', {}, [h.entityText('&nabla;')]) as HTMLElement,
     '∇',
     'gradient'
+  );
+
+// Override TeX's macro assignment with the worksheet assumption marker.
+class LetAlias extends MQSymbol {
+  createLeftOf(cursor: Cursor) {
+    cursor.parent.writeLatex(cursor, '\\text{let}\\ ');
+  }
+}
+LatexCmds.let = () =>
+  new LetAlias(
+    '\\text{let}',
+    h('span', { class: 'mq-text-mode' }, [h.text('let')]) as HTMLElement,
+    'let',
+    'let'
   );
 
 //======================================================================

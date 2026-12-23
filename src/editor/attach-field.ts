@@ -4,7 +4,7 @@ import {
   type MathFieldElement,
   type MoveOutDetail,
 } from './math-field';
-import { outputLatex } from '../compile/latex';
+import { applyLatexRules, outputLatex } from '../compile/latex';
 import { attachAutocompleteMenu } from './ac-menu';
 import { attachSymbolPicker } from './ac-picker';
 import { attachMatrixMenu } from './matrix-menu';
@@ -13,12 +13,13 @@ import { SMART_AUTO_COMMANDS } from './smart-commands';
 
 export interface FieldCallbacks {
   onChange: (latex: string) => void;
-  // Shift+Enter (new-cell event): create a new cell below the current one.
+  // Create a new cell below the current one on the new-cell event.
   onNewCell?: () => void;
+  enterAddsCell?: () => boolean;
   // Caret hit the top/bottom edge of the field: hop to the adjacent cell.
   onMoveOut?: (direction: 'up' | 'down') => void;
   // Backspace/Delete pressed while the field holds only a blank line.
-  onDeleteOut?: () => void;
+  onDeleteOut?: (direction: 'forward' | 'backward') => void;
   onFocus?: () => void;
   // Whether this field is still the app's focused cell — gates the
   // blur-to-nowhere refocus so a cell hop already owned by another
@@ -33,9 +34,10 @@ export interface FieldHandle {
   focus: (edge?: 'start' | 'end') => void;
   getValue: () => string;
   setValue: (latex: string) => void;
-  // Inserts latex at the caret via mq.cmd — caret lands where typing
-  // the command would leave it (inside \frac's numerator, \sum's
-  // bound). Optional: python cells don't implement it.
+  cancelPendingEdit?: () => void;
+  canInsertLatex?: () => boolean;
+  // Inserts LaTeX at the caret. Bare commands use the usual typing
+  // behavior, including caret placement inside a newly opened slot.
   insertLatex?: (latex: string) => boolean;
   // Smart mode = MQ autoCommands + autoSubscriptNumerals.
   setSmartMode: (v: boolean) => void;
@@ -61,6 +63,7 @@ export function attachField(
   el: MathFieldElement,
   cb: FieldCallbacks,
 ): FieldHandle {
+  el.enterAddsCell = cb.enterAddsCell;
   const reportContext = () =>
     cb.onCaretContext?.(readHelpContext(el));
   const handleInput = () => {
@@ -111,7 +114,7 @@ export function attachField(
       isBlank(el.value)
     ) {
       e.preventDefault();
-      cb.onDeleteOut?.();
+      cb.onDeleteOut?.(e.key === 'Backspace' ? 'backward' : 'forward');
     }
   };
 
@@ -128,7 +131,7 @@ export function attachField(
 
   const detachAutocomplete = attachAutocompleteMenu(el);
   const detachPicker = attachSymbolPicker(el);
-  const detachMatrixMenu = attachMatrixMenu(el);
+  const matrixMenu = attachMatrixMenu(el);
 
   return {
     focus: (edge) => el.focus({ edge }),
@@ -141,11 +144,17 @@ export function attachField(
       // keep displaying latex the field doesn't contain.
       if (el.value !== latex) cb.onChange(el.value);
     },
-    // cmd() fires MQ's edit handler → the element's 'input' event →
-    // onChange, so no manual sync is needed here.
+    cancelPendingEdit: () => {
+      // Read after cancellation so callers get the restored source
+      // before converting or flushing the outgoing worksheet.
+      if (matrixMenu.cancel()) cb.onChange(el.value);
+    },
+    canInsertLatex: () => !!el.mq && !el.isRawTextCaret,
     insertLatex: (latex) => {
-      if (!el.mq) return false;
-      el.mq.cmd(latex);
+      const mq = el.mq;
+      if (!mq || el.isRawTextCaret) return false;
+      if (/^\\[a-z]+$/i.test(latex)) mq.cmd(latex);
+      else mq.write(latex);
       return true;
     },
     setSmartMode: (v) =>
@@ -160,22 +169,25 @@ export function attachField(
         height: r.height,
         right: r.right - fieldRect.left,
       });
-      const rows = el.querySelectorAll<HTMLElement>(
-        '.mq-displaylines > table > tr',
-      );
-      if (rows.length > 0)
-        return [...rows].map((tr) =>
-          // The last td holds the line's math — its right edge is where
-          // an inline tail would start.
-          toAnchor(
-            (tr.querySelector('td:last-child') ?? tr).getBoundingClientRect(),
-          ),
+      const root = el.querySelector<HTMLElement>('.mq-root-block');
+      const source = el.value;
+      if (root && applyLatexRules(source, ['displaylines-unwrap']) !== source) {
+        // Only the compiler's outer displaylines wrapper owns source
+        // lines. Gathered expressions use the same grid styling.
+        const grid = root.querySelector(
+          ':scope > .mq-displaylines, :scope > .mq-selection > .mq-displaylines',
         );
+        const table = grid?.querySelector(':scope > table');
+        const rows = table?.querySelectorAll(':scope > tr, :scope > tbody > tr');
+        if (rows?.length)
+          return Array.from(rows, (row) => {
+            const cell = row.querySelector(':scope > td:last-child');
+            return toAnchor((cell ?? row).getBoundingClientRect());
+          });
+      }
       // Single-line field: the root block is the line; anchor at its
       // last rendered child's right edge so a tail hugs the expression.
-      const last =
-        el.querySelector<HTMLElement>('.mq-root-block')
-          ?.lastElementChild ?? el;
+      const last = root?.lastElementChild ?? el;
       return [toAnchor(last.getBoundingClientRect())];
     },
     dispose() {
@@ -189,7 +201,7 @@ export function attachField(
       el.removeEventListener('click', reportContext);
       detachAutocomplete();
       detachPicker();
-      detachMatrixMenu();
+      matrixMenu.dispose();
     },
   };
 }

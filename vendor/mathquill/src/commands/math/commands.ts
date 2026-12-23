@@ -1,3 +1,5 @@
+/// <reference lib="es2015.reflect" />
+
 /***************************
  * Commands and Operators.
  **************************/
@@ -380,6 +382,78 @@ function getCtrlSeqsFromBlock(block: NodeRef): string {
 
 Options.prototype.charsThatBreakOutOfSupSub = '';
 
+const scriptWidthSpacerTag = 'mq-script-width-spacer';
+interface ScriptWidthSpacer extends HTMLElement {
+  superscript?: HTMLElement;
+}
+
+function setScriptWidth(sup: Element, width: string) {
+  const pair = sup.parentElement;
+  if (
+    width &&
+    pair?.isConnected &&
+    pair.lastElementChild?.localName === scriptWidthSpacerTag &&
+    pair.style.getPropertyValue('--mq-sup-width') !== width
+  ) {
+    pair.style.setProperty('--mq-sup-width', width);
+  }
+}
+
+let scriptWidthObserver: ResizeObserver | undefined;
+
+if (
+  typeof customElements !== 'undefined' &&
+  !customElements.get(scriptWidthSpacerTag)
+) {
+  // Construct the native element directly because MathQuill emits ES5.
+  const WidthSpacer = function () {
+    return Reflect.construct(HTMLElement, [], WidthSpacer);
+  };
+  WidthSpacer.prototype = Object.create(HTMLElement.prototype, {
+    constructor: { value: WidthSpacer, configurable: true, writable: true }
+  });
+  WidthSpacer.prototype.connectedCallback = function (this: ScriptWidthSpacer) {
+    const sup =
+      this.parentElement?.querySelector<HTMLElement>(':scope > .mq-sup');
+    if (!sup) return;
+    setScriptWidth(sup, getComputedStyle(sup).width);
+    if (typeof ResizeObserver === 'undefined') return;
+    this.superscript = sup;
+    if (!scriptWidthObserver) {
+      scriptWidthObserver = new ResizeObserver((entries) => {
+        // A nested script can change its enclosing exponent's measured width.
+        requestAnimationFrame(() => {
+          for (const entry of entries) {
+            const size = entry.borderBoxSize?.[0];
+            setScriptWidth(
+              entry.target,
+              size ? size.inlineSize + 'px' : getComputedStyle(entry.target).width
+            );
+          }
+        });
+      });
+    }
+    scriptWidthObserver.observe(sup, { box: 'border-box' });
+  };
+  WidthSpacer.prototype.disconnectedCallback = function (this: ScriptWidthSpacer) {
+    if (this.superscript) scriptWidthObserver?.unobserve(this.superscript);
+    this.superscript = undefined;
+  };
+  customElements.define(
+    scriptWidthSpacerTag,
+    WidthSpacer as unknown as CustomElementConstructor
+  );
+}
+
+function scriptSpacer(paired: boolean) {
+  const spacer = document.createElement(
+    paired && typeof customElements !== 'undefined' ? scriptWidthSpacerTag : 'span'
+  );
+  spacer.style.cssText = 'display:inline-block;width:0';
+  spacer.textContent = U_ZERO_WIDTH_SPACE;
+  return spacer;
+}
+
 /**
  * A SupSub node is a superscript, subscript, or both. It is possible to edit a SupSub node
  * from being a superscript to a subscript without deleting the node by adding a subscript
@@ -417,9 +491,7 @@ class SupSub extends MathCommand {
       domView = new DOMView(1, (blocks) =>
         h('span', { class: 'mq-supsub mq-non-leaf' }, [
           h.block('span', { class: 'mq-sub' }, blocks[0]),
-          h('span', { style: 'display:inline-block;width:0' }, [
-            h.text(U_ZERO_WIDTH_SPACE)
-          ])
+          scriptSpacer(false)
         ])
       );
     } else {
@@ -745,6 +817,7 @@ class SupSub extends MathCommand {
           .oneElement()
       );
       NodeBase.linkElementByBlockNode(block.domFrag().oneElement(), block);
+      this.domFrag().oneElement().lastElementChild!.replaceWith(scriptSpacer(true));
     } else {
       this.sub = this.downInto = (this.sup as MQNode).downOutOf = block;
       block.adopt(this, 0, this.sup as MQNode).upOutOf = this.sup;
@@ -756,13 +829,7 @@ class SupSub extends MathCommand {
           .oneElement()
       );
       NodeBase.linkElementByBlockNode(block.domFrag().oneElement(), block);
-      this.domFrag().append(
-        domFrag(
-          h('span', { style: 'display:inline-block;width:0' }, [
-            h.text(U_ZERO_WIDTH_SPACE)
-          ])
-        )
-      );
+      this.domFrag().append(domFrag(scriptSpacer(true)));
     }
 
     for (let i = 0; i < 2; i += 1) {
@@ -796,6 +863,10 @@ class SupSub extends MathCommand {
         delete (cmdOppositeSupsub as any).deleteOutOf; // TODO - refactor so this method can be optional
         if (supsub === 'sub') {
           cmd.domFrag().addClass('mq-sup-only').children().last().remove();
+        } else {
+          cmd.domFrag().oneElement().lastElementChild!.replaceWith(
+            scriptSpacer(false)
+          );
         }
         this.remove();
       };

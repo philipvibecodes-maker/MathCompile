@@ -421,6 +421,10 @@ function getInterface(v: number): MathQuill.v3.API | MathQuill.v1.API {
       return this;
     }
 
+    isInTextBlock() {
+      return this.__controller.cursor.parent.isTextBlock();
+    }
+
     write(latex: string) {
       this.__controller.writeLatex(latex);
       this.__controller.scrollHoriz();

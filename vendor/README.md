@@ -95,6 +95,10 @@ New files:
   `extractPythonBlocks` in `src/compile/ir.ts` mirrors); the
   serializer emits raw code when balanced, else braces/backslashes
   escaped.
+- `src/commands/text.ts` and `src/commands/math/pythonBlock.ts` keep the
+  caret's text pieces while the field is blurred and fuse the pieces
+  when the caret leaves the block. The editable API's `isInTextBlock()`
+  lets math insertion UI detect raw text even when its caret is hidden.
 - `src/services/undo.ts` (in `BASE_SOURCES` between `latex.ts` and
   `mouse.ts`) — Ctrl+Z/Ctrl+Shift+Z/Ctrl+Y (and Cmd variants) undo
   history for editable fields: a snapshot stack of `{latex, caret
@@ -186,6 +190,10 @@ Inline `// MATHCOMPILE:` edits, by file:
   text-mode accents (`\v` `\u` `\r` `\d` `\b` `\c`), font-selection
   commands (`\usefont` `\fontsize` `\fontfamily` …), and the TeX
   primitives/keywords as verbatim leaves.
+- `src/css/font.less` + `src/fonts/KaTeX_Fraktur-Regular.woff2` bundle the
+  Fraktur face for `\mathfrak` with its SIL OFL notice. `src/css/math.less`
+  applies the bold-symbol typography and lays out the target and cancellation
+  arrow for `\cancelto`.
 - `src/commands/text.ts` — text-mode content tolerates nested braces
   (depth 3) and balanced braces round-trip raw so pasted
   `\textit{x_{2}}` survives; `\sf`/`\tt` accept the old-style
@@ -282,6 +290,10 @@ Inline `// MATHCOMPILE:` edits, by file:
   text: inside a grid cell it fills via `pasteCells`; a multi-column
   table pasted outside a grid becomes `\pmatrix{…}`. Text containing
   `\`, `{`, `}`, `&` is never treated as a table.
+- `src/services/saneKeyboardEvents.util.ts` — keyboard copy and cut
+  omit the `\displaylines` wrapper in plain text and keep the original
+  LaTeX in `application/x-latex`. Math fields use that wrapper on paste
+  to restore the editable rows.
 - `src/services/keystroke.ts` — "standard textbook" keys on multi-line
   cells: Home/End (and Shift-) go to the visual line edges — the
   innermost grid cell (`lineCell`) or the root block — instead of the

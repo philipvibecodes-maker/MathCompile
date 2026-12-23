@@ -12,7 +12,7 @@ const PY_KEYWORDS = new Set([
 // User names must not overwrite names used by generated expressions or by
 // the unqualified calculator runtime. Keep builtin targets out of pyIdent().
 const RESERVED_IDENTS = new Set([
-  'sp', '_mc_plot', 'clean_and_simplify', 'N', 'plot_vector_field',
+  'sp', '_mc_plot', '_mc_display_value', 'clean_and_simplify', 'N', 'plot_vector_field',
   ...SP_BUILTIN_CALL,
   // Structural emitters (notation-driven targets are added below).
   'Abs', 'Adjoint', 'And', 'Complement', 'ConditionSet', 'Contains',
@@ -28,9 +28,10 @@ const RESERVED_IDENTS = new Set([
   'plot3d_parametric_line', 'plot3d_parametric_surface', 'plot_parametric',
   'root', 'solve', 'solveset', 'sqrt', 'symbols', 'totient', 'true', 'zeta',
   // Python globals used by emitted code and runtime cleanup.
+  'Dummy', 'Float', 'Integer', 'sympify', '_mc_piecewise', '_mc_initial_conditions', '_mc_divergence', '_mc_curl', 'simplify', 'ValueError',
   'range', 'len', 'list', 'tuple', 'dict', 'set', 'str', 'int', 'float',
   'bool', 'type', 'isinstance', 'getattr', 'hasattr', 'sorted', 'any', 'all',
-  'enumerate', 'zip', 'min', 'max', 'abs', 'sum', 'Exception',
+  'enumerate', 'zip', 'map', 'min', 'max', 'abs', 'sum', 'Exception',
   ...NOTATION.flatMap((n) => Array.from((n.leafSet ?? '').matchAll(/\{sp\}([A-Za-z_]\w*)/g), (m) => m[1])),
   ...NOTATION.flatMap((n) =>
     [n.sympy, n.callSympy, n.inverse, n.constant].flatMap((target) =>
