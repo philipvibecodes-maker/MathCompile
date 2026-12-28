@@ -605,6 +605,12 @@ each axis, so narrow features can be missed.
 Use a `for` clause to change the window. Set plots appear once SymPy is
 ready, and Python export includes the NumPy/Plotly plotting program.
 
+End an implicit equation or region plot with `\text{ resolution } N`
+to set the number of samples per axis. Put it after any `for` clause.
+Use a whole number from 9 to 241 in 2-D or 9 to 81 in 3-D. For example,
+`\text{plot} x^2+y^2+z^2=1 \text{ resolution } 65` samples a 65 × 65 × 65 grid.
+Higher resolutions capture finer detail and take longer to render.
+
 Add `\text{ for }` plus a condition to set the domain (a missing end
 falls back to a default range):
 

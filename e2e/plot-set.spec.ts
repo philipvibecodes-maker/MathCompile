@@ -142,7 +142,8 @@ for (const [label, expr, contains] of [
       const { store } = (window as unknown as { __mc: { store: import('../src/state/store.svelte').AppStore } }).__mc;
       store.setLatex(store.cells[0].id, latex);
       store.target = 'calculator';
-    }, String.raw`\text{plot} ${expr}${sampleCube}`);
+    }, String.raw`\text{plot} ${expr}${sampleCube}` +
+      (label === 'ball complement' ? String.raw` \text{ resolution } 25` : ''));
     const plot = page.locator('.js-plotly-plot');
     await expect(plot).toBeVisible({ timeout: 90_000 });
     const readTraces = () => plot.evaluate(el =>
@@ -157,7 +158,9 @@ for (const [label, expr, contains] of [
     expect(points.mode).toBe('markers');
     const xs = points.x as number[], ys = points.y as number[], zs = points.z as number[];
     expect(xs.length).toBeGreaterThan(0);
-    expect(xs.length).toBeLessThanOrEqual(35 ** 3);
+    const n = label === 'ball complement' ? 25 : 35;
+    expect(xs.length).toBeLessThanOrEqual(n ** 3);
+    expect((points.marker as {opacity: number}).opacity).toBeLessThanOrEqual(0.23);
     expect(ys.length).toBe(xs.length);
     expect(zs.length).toBe(xs.length);
     expect(xs.every((x, i) => [x, ys[i], zs[i]].every(
@@ -166,14 +169,17 @@ for (const [label, expr, contains] of [
     expect(xs.every((x, i) => contains(x, ys[i], zs[i]))).toBe(true);
     // Use binary-exact grid coordinates so NumPy and JavaScript agree
     // on points on the boundary, including the six axis poles.
-    const sample = Array.from({ length: 35 }, (_, i) => (i - 17) / 16);
+    const boundary = traces.find(t => t.name === 'set boundary')!;
+    const sample = label === 'ball complement'
+      ? [...new Set(boundary.x as number[])]
+      : Array.from({ length: n }, (_, i) => (i - 17) / 16);
+    expect(sample).toHaveLength(n);
     let expected = 0;
     for (const x of sample) for (const y of sample) for (const z of sample)
       if (contains(x,y,z)) expected++;
     expect(xs.length).toBe(expected);
-    const boundary = traces.find(t => t.name === 'set boundary')!;
     expect(boundary).toMatchObject({ type: 'isosurface', opacity: 0.16, isomin: 0, isomax: 0, flatshading: false, hoverinfo: 'skip' });
-    expect((boundary.value as unknown[]).length).toBe(35 ** 3);
+    expect((boundary.value as unknown[]).length).toBe(n ** 3);
     expect(boundary.caps).toMatchObject({ x: { show: false }, y: { show: false }, z: { show: false } });
     if (label === 'punctured ball') expect(boundary.value).toContain(null);
     expect(traces.filter(t => t.type === 'surface').map(t => t.name)).toEqual(['xysheet']);

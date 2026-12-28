@@ -212,6 +212,7 @@ export function emitPlotPython(
   emitted: string,
   emitter: PlotEmitter,
   domain?: Map<string, { lo?: string; hi?: string }>,
+  resolution?: number,
 ): StatementOut {
   const sp = emitter.scope.qualified ? 'sp.' : '';
   const relation = isImplicitPlot(expr);
@@ -225,9 +226,13 @@ export function emitPlotPython(
     return { lines: [
       'import sympy as sp',
       ...SET_PLOT_PY.trim().split('\n'),
-      `fig, _ = _mc_set_figure(${value}, ${dom})`,
+      `fig, _ = _mc_set_figure(${value}, ${dom}${resolution === undefined ? '' : `, resolution=${resolution}`})`,
       'fig.show()',
     ], plot: true };
+  }
+  if (resolution !== undefined) {
+    emitter.scope.flag('error', 'plot: resolution applies to implicit equations and regions');
+    return { lines: [] };
   }
   const lambda = isHead(expr, 'Function') ? expr : undefined;
   const body = lambda?.[1] ?? expr;

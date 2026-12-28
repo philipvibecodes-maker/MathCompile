@@ -160,6 +160,7 @@ export const HELP_ENTRIES: Record<HelpContext, { key: string; does: string }[]> 
     'in-plot': [
       { key: 'for x \\in (a,b)', does: 'set the domain' },
       { key: 'for x > a', does: 'one-sided bound' },
+      { key: String.raw`\text{ resolution } N`, does: 'implicit samples per axis' },
       {
         key: 'for u \\in I \\land v \\in J',
         does: '2-variable domain',

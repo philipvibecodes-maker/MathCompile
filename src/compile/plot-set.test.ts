@@ -34,6 +34,23 @@ describe('set plots', () => {
     const out = compileWorksheet([{ json: parseCellLatex(String.raw`\text{plot} x^2+y^2=1`) }], 'python', { importAll: false });
     expect(out.cellLines[0]).toContain('fig, _ = _mc_set_figure(sp.ConditionSet((x, y), sp.Eq(x**2 + y**2, 1)), {})');
   });
+  it('passes per-axis resolution through the calculator and standalone Python exporters', () => {
+    const latex = String.raw`\text{plot} x^2+y^2+z^2=1 \text{ for } -2<x<2 \text{ resolution } 65`;
+    expect(code(latex)).toBe('_mc_display_value = dict(_mc_plot(Eq(x**2 + y**2 + z**2, 1), {"x": (-2, 2)}), resolution=65)');
+    const out = compileWorksheet([{ json: parseCellLatex(latex) }], 'python', { importAll: false });
+    expect(out.cellLines[0]).toContain('fig, _ = _mc_set_figure(sp.ConditionSet((x, y, z), sp.Eq(x**2 + y**2 + z**2, 1)), {"x": (-2, 2)}, resolution=65)');
+  });
+  it('supports resolution on a set-builder with the explicit plot shortcut space', () => {
+    expect(code(String.raw`\text{plot}\ \{(x,y,z): x^2+y^2+z^2<1\}\text{resolution}\ 25`))
+      .toContain('dict(_mc_plot(ConditionSet((x, y, z), Lt(x**2 + y**2 + z**2, 1))), resolution=25)');
+  });
+  it('reports invalid resolution instead of passing it to the plotting engine', () => {
+    const json = parseCellLatex(String.raw`\text{plot} x^2+y^2+z^2=1 \text{ resolution } 30.5`);
+    const out = compileWorksheet([{ json }], 'python', { importAll: false });
+    expect(out.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ severity: 'error', message: expect.stringContaining('resolution must be a whole number') }),
+    ]));
+  });
   it('keeps coordinate binders local after a worksheet assignment', () => {
     const out = compileCellsForCalc([
       { json: parseCellLatex('x=5') },

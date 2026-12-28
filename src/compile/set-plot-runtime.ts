@@ -93,7 +93,7 @@ if '_mc_desmos_bounds' not in globals():
         fig.update_layout(updatemenus=[dict(buttons=buttons, direction='down',
             active=2, x=0.29, xanchor='left', y=1.12)])
 
-def _mc_set_figure(value, domain=None):
+def _mc_set_figure(value, domain=None, resolution=None):
     import numpy as np
     import plotly.graph_objects as go
     import math
@@ -107,6 +107,8 @@ def _mc_set_figure(value, domain=None):
             return list(p)
         raise ValueError('set plots need points with 2 or 3 coordinates')
 
+    if resolution is not None and not isinstance(value, sp.ConditionSet):
+        raise ValueError('plot: resolution applies to implicit equations and regions')
     boundary = None
     if isinstance(value, sp.FiniteSet) or value == sp.S.EmptySet:
         points = [point(p) for p in sorted(value, key=sp.default_sort_key)]
@@ -143,7 +145,12 @@ def _mc_set_figure(value, domain=None):
                 raise ValueError('set plot bounds must be finite and increasing')
             return lo, hi
         # Bounded grids keep even 3-D region sampling responsive.
-        if dim == 2:
+        if resolution is not None:
+            limit = 241 if dim == 2 else 81
+            if type(resolution) is not int or not 9 <= resolution <= limit:
+                raise ValueError('plot: resolution must be a whole number from 9 to %d in %dD' % (limit, dim))
+            n = resolution
+        elif dim == 2:
             n = 161
         else:
             # Resolve equation surfaces on a finer grid without increasing
@@ -223,8 +230,8 @@ def _mc_set_figure(value, domain=None):
             trace = go.Scatter3d(
                 x=grids[0][mask].tolist(), y=grids[1][mask].tolist(),
                 z=grids[2][mask].tolist(), mode='markers', name='set (sampled)',
-                marker=dict(size=1.8, color='#3b82f6',
-                            opacity=0.18 if np.mean(mask) > 0.5 else 0.45))
+                marker=dict(size=1.6, color='#3b82f6',
+                            opacity=(0.09 if np.mean(mask) > 0.5 else 0.23) * min(1, 35 / n)))
     else:
         raise ValueError('supported set plots are finite point sets and 2-D or 3-D condition sets')
     if dim == 3:

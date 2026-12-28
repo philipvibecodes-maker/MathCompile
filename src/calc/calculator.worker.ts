@@ -1188,12 +1188,16 @@ def _mc_plot_payload(v):
         coords = sorted(expr.free_symbols, key=lambda s: s.name)
         v = dict(v, expr=sp.ConditionSet(sp.Tuple(*coords), expr))
     if isinstance(v['expr'], sp.Set):
-        fig, names = _mc_set_figure(v['expr'], v.get('domain'))
+        resolution = v.get('resolution')
+        fig, names = _mc_set_figure(v['expr'], v.get('domain'), resolution)
+        resolution_arg = '' if resolution is None else ', resolution=' + repr(resolution)
         return {
             'plot': {'kind': f'set{len(names)}', 'vars': names,
                      'label': sp.latex(v['expr']), 'figure': json.loads(fig.to_json())},
-            'code': 'import sympy as sp\\nfrom sympy import *\\n' + _MC_SET_PLOT_SOURCE + '\\nfig, _ = _mc_set_figure(' + sp.srepr(v['expr']) + ', ' + repr(v.get('domain')) + ')\\nfig.show()',
+            'code': 'import sympy as sp\\nfrom sympy import *\\n' + _MC_SET_PLOT_SOURCE + '\\nfig, _ = _mc_set_figure(' + sp.srepr(v['expr']) + ', ' + repr(v.get('domain')) + resolution_arg + ')\\nfig.show()',
         }
+    if v.get('resolution') is not None:
+        raise ValueError('plot: resolution applies to implicit equations and regions')
     vars_, comps, label = _mc_plot_signature(v['expr'])
     d = len(vars_)
     c = len(comps)
