@@ -107,6 +107,7 @@ def _mc_set_figure(value, domain=None):
             return list(p)
         raise ValueError('set plots need points with 2 or 3 coordinates')
 
+    boundary = None
     if isinstance(value, sp.FiniteSet) or value == sp.S.EmptySet:
         points = [point(p) for p in sorted(value, key=sp.default_sort_key)]
         dim = len(points[0]) if points else 2
@@ -149,6 +150,19 @@ def _mc_set_figure(value, domain=None):
             with np.errstate(all='ignore'):
                 result = sp.lambdify(vars_, expr, 'numpy')(*grids)
             return np.broadcast_to(np.asarray(result), grids[0].shape)
+        def isosurface(values, reference=False):
+            color = '#3b82f6' if reference else '#c74440'
+            return go.Isosurface(x=grids[0].ravel().tolist(),
+                y=grids[1].ravel().tolist(), z=grids[2].ravel().tolist(),
+                value=values.ravel().tolist(), isomin=0, isomax=0,
+                surface_count=1, caps=dict(x_show=False, y_show=False, z_show=False),
+                colorscale=[[0, color], [1, color]],
+                lighting=dict(ambient=0.25, diffuse=0.75, specular=0.325,
+                              roughness=0.45, fresnel=0.0),
+                lightposition=dict(x=-1400, y=-800, z=3200),
+                opacity=0.16 if reference else 1,
+                hoverinfo='skip' if reference else 'all',
+                showscale=False, name='set boundary' if reference else 'surf')
         if isinstance(predicate, sp.Equality):
             values = sample(predicate.lhs - predicate.rhs).astype(float)
             values[~np.isfinite(values)] = np.nan
@@ -159,15 +173,7 @@ def _mc_set_figure(value, domain=None):
                     colorscale=[[0, '#3b82f6'], [1, '#3b82f6']],
                     line=dict(color='#3b82f6', width=2))
             else:
-                trace = go.Isosurface(x=grids[0].ravel().tolist(),
-                    y=grids[1].ravel().tolist(), z=grids[2].ravel().tolist(),
-                    value=values.ravel().tolist(), isomin=0, isomax=0,
-                    surface_count=1, caps=dict(x_show=False, y_show=False, z_show=False),
-                    colorscale=[[0, '#c74440'], [1, '#c74440']],
-                    lighting=dict(ambient=0.25, diffuse=0.75, specular=0.325,
-                                  roughness=0.45, fresnel=0.0),
-                    lightposition=dict(x=-1400, y=-800, z=3200),
-                    showscale=False, name='surf')
+                trace = isosurface(values)
         elif dim == 2:
             # Constraint contours shade the side violating the supplied
             # constraint. Invert the relation to fill the requested region.
@@ -196,10 +202,21 @@ def _mc_set_figure(value, domain=None):
             mask = sample(predicate)
             if mask.dtype.kind != 'b':
                 raise ValueError('set condition could not be evaluated as a real Boolean predicate')
-            kwargs = dict(zip(['x', 'y', 'z'][:dim], [g[mask].tolist() for g in grids]))
-            trace = (go.Scatter if dim == 2 else go.Scatter3d)(
-                **kwargs, mode='markers', name='set (sampled)',
-                marker=dict(size=3 if dim == 2 else 2, color='#3b82f6', opacity=0.45))
+            if getattr(predicate, 'rel_op', None) in ('<', '<=', '>', '>='):
+                values = sample(predicate.lhs - predicate.rhs).astype(float)
+                # Undefined/non-finite residuals are not satisfying points.
+                mask = mask & np.isfinite(values)
+                values[~np.isfinite(values)] = np.nan
+            else:
+                # Compound regions use the same sampled membership for
+                # their boundary and points (including holes/complements).
+                values = np.where(mask, -1.0, 1.0)
+            boundary = isosurface(values, reference=True)
+            trace = go.Scatter3d(
+                x=grids[0][mask].tolist(), y=grids[1][mask].tolist(),
+                z=grids[2][mask].tolist(), mode='markers', name='set (sampled)',
+                marker=dict(size=1.8, color='#3b82f6',
+                            opacity=0.18 if np.mean(mask) > 0.5 else 0.45))
     else:
         raise ValueError('supported set plots are finite point sets and 2-D or 3-D condition sets')
     if dim == 3:
@@ -207,6 +224,8 @@ def _mc_set_figure(value, domain=None):
         bounds3 = _mc_desmos_bounds(*extents)
         fig = go.Figure()
         _mc_desmos_decor(fig, bounds3)
+        if boundary is not None:
+            fig.add_trace(boundary)
         fig.add_trace(trace)
         _mc_desmos_sheet(fig, bounds3)
         _mc_desmos_scene(fig, bounds3)

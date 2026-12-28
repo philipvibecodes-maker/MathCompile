@@ -596,8 +596,12 @@ Inside a plotted set, parentheses denote coordinates. Points must have
 consistently two or three finite real coordinates. In 2-D, implicit equations
 use zero-level contours and inequalities use filled constraint contours.
 Strict inequalities omit the boundary stroke; inclusive inequalities draw it.
-Boolean combinations use a sampled mask with a continuous fill. Set regions use a
-finite grid over `[-3,3]` on each axis; narrow features can be missed.
+Boolean combinations use a sampled mask with a continuous fill. In 3-D,
+equations use zero-level isosurfaces. Inequalities show sampled points that
+satisfy the predicate, with a faint boundary surface for context. Strict
+inequalities exclude boundary points. Complements show the outside points
+within the sampling window. Set regions use a finite grid over `[-3,3]` on
+each axis, so narrow features can be missed.
 Use a `for` clause to change the window. Set plots appear once SymPy is
 ready, and Python export includes the NumPy/Plotly plotting program.
 

@@ -14,6 +14,7 @@ for (const [label, latex, type, dim] of [
   ['implicit disk', String.raw`\text{plot} x^2+y^2<1`, 'contour', 2],
   ['circle', String.raw`\text{plot} \{(x,y): x^2+y^2=1\}`, 'contour', 2],
   ['ball', String.raw`\text{plot} \{(x,y,z): x^2+y^2+z^2<1\}`, 'scatter3d', 3],
+  ['implicit sphere', String.raw`\text{plot} x^2+y^2+z^2=1`, 'isosurface', 3],
   ['sphere', String.raw`\text{plot} \{(x,y,z): x^2+y^2+z^2=1\}`, 'isosurface', 3],
 ] as const) {
   test(`plots ${label}`, async () => {
@@ -43,7 +44,10 @@ for (const [label, latex, type, dim] of [
       const xs = trace.x as number[];
       expect(xs.length).toBeGreaterThan(0);
       if (label.endsWith('points')) expect(xs).toEqual([1, dim === 2 ? 3 : 4]);
-      else expect(xs.every(x => Math.abs(x) < 1)).toBe(true);
+      else {
+        const ys = trace.y as number[], zs = trace.z as number[];
+        expect(xs.every((x, i) => x*x + ys[i]**2 + zs[i]**2 < 1)).toBe(true);
+      }
     }
     if (type === 'contour') {
       const contours = trace.contours as Record<string, unknown>;
@@ -112,6 +116,58 @@ for (const [label, latex, operation, width, center, corner] of [
       const x = xs.findIndex(v => v >= 1.5);
       expect(z[Math.floor(ys.length / 2)][x]).toBe(-1);
     }
+    await expect(page.locator('.calc-error')).toHaveCount(0);
+  });
+}
+
+const radiusSquared = (x: number, y: number, z: number) => x*x + y*y + z*z;
+const r2 = String.raw`x^2+y^2+z^2`;
+const sampleCube = String.raw` \text{ for } x\in[-1.0625,1.0625] \land y\in[-1.0625,1.0625] \land z\in[-1.0625,1.0625]`;
+for (const [label, expr, contains] of [
+  ['open ball', `${r2}<1`, (x: number, y: number, z: number) => radiusSquared(x,y,z) < 1],
+  ['closed ball', `${r2}\\le 1`, (x: number, y: number, z: number) => radiusSquared(x,y,z) <= 1],
+  ['ball complement', `${r2}>1`, (x: number, y: number, z: number) => radiusSquared(x,y,z) > 1],
+  ['inclusive exterior', `${r2}\\ge 1`, (x: number, y: number, z: number) => radiusSquared(x,y,z) >= 1],
+  ['reversed ball', `1>${r2}`, (x: number, y: number, z: number) => 1 > radiusSquared(x,y,z)],
+  ['spherical shell', String.raw`\frac{1}{4}<${r2} \land ${r2}<1`, (x: number, y: number, z: number) => radiusSquared(x,y,z) > 0.25 && radiusSquared(x,y,z) < 1],
+  ['half space', 'x+2y+3z<1', (x: number, y: number, z: number) => x+2*y+3*z < 1],
+  ['punctured ball', String.raw`\frac{1}{${r2}}>1`, (x: number, y: number, z: number) => radiusSquared(x,y,z) > 0 && radiusSquared(x,y,z) < 1],
+] as const) {
+  test(`samples 3D ${label} with a boundary reference`, async () => {
+    test.setTimeout(120_000);
+    await page.evaluate(latex => {
+      const { store } = (window as unknown as { __mc: { store: import('../src/state/store.svelte').AppStore } }).__mc;
+      store.setLatex(store.cells[0].id, latex);
+      store.target = 'calculator';
+    }, String.raw`\text{plot} ${expr}${sampleCube}`);
+    const plot = page.locator('.js-plotly-plot');
+    await expect(plot).toBeVisible({ timeout: 90_000 });
+    const traces = await plot.evaluate(el => (el as unknown as { data: Record<string, unknown>[] }).data);
+    const points = traces.find(t => t.name === 'set (sampled)')!;
+    expect(points.type).toBe('scatter3d');
+    expect(points.mode).toBe('markers');
+    const xs = points.x as number[], ys = points.y as number[], zs = points.z as number[];
+    expect(xs.length).toBeGreaterThan(0);
+    expect(xs.length).toBeLessThanOrEqual(35 ** 3);
+    expect(ys.length).toBe(xs.length);
+    expect(zs.length).toBe(xs.length);
+    expect(xs.every((x, i) => [x, ys[i], zs[i]].every(
+      v => Number.isFinite(v) && Math.abs(v) <= 17 / 16,
+    ))).toBe(true);
+    expect(xs.every((x, i) => contains(x, ys[i], zs[i]))).toBe(true);
+    // Use binary-exact grid coordinates so NumPy and JavaScript agree
+    // on points on the boundary, including the six axis poles.
+    const sample = Array.from({ length: 35 }, (_, i) => (i - 17) / 16);
+    let expected = 0;
+    for (const x of sample) for (const y of sample) for (const z of sample)
+      if (contains(x,y,z)) expected++;
+    expect(xs.length).toBe(expected);
+    const boundary = traces.find(t => t.name === 'set boundary')!;
+    expect(boundary).toMatchObject({ type: 'isosurface', opacity: 0.16, isomin: 0, isomax: 0, hoverinfo: 'skip' });
+    expect((boundary.value as unknown[]).length).toBe(35 ** 3);
+    expect(boundary.caps).toMatchObject({ x: { show: false }, y: { show: false }, z: { show: false } });
+    if (label === 'punctured ball') expect(boundary.value).toContain(null);
+    expect(traces.filter(t => t.type === 'surface').map(t => t.name)).toEqual(['xysheet']);
     await expect(page.locator('.calc-error')).toHaveCount(0);
   });
 }
