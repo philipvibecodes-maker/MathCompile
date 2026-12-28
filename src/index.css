@@ -2513,3 +2513,7 @@ math-field :is(.mq-percent, .mq-percent + .mq-cursor)
   text-decoration: underline dotted var(--danger);
   text-underline-offset: 0.16em;
 }
+
+math-field .mc-plot-gap {
+  margin-inline-end: 0.33em;
+}

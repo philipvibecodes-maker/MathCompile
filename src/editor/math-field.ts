@@ -99,6 +99,24 @@ export class MathFieldElement extends HTMLElement {
     // 'reflow' — refresh reflow hooks (e.g. \python highlight ranges)
     // so hydrated blocks render like typed ones.
     this._mq?.reflow();
+    this.updatePlotSpacing();
+  }
+
+  // MathQuill discards unescaped spaces in math mode. Preserve the
+  // visible gap after a leading plot marker without changing its LaTeX.
+  private updatePlotSpacing() {
+    const isEditorOverlay = (el: Element) =>
+      el.matches('.mq-cursor, .mq-latex-command-input-wrapper');
+    for (const marker of this.host?.querySelectorAll('.mq-text-mode') ?? []) {
+      let previous = marker.previousElementSibling;
+      while (previous && isEditorOverlay(previous)) previous = previous.previousElementSibling;
+      let next = marker.nextElementSibling;
+      while (next && isEditorOverlay(next)) next = next.nextElementSibling;
+      marker.classList.toggle('mc-plot-gap',
+        !previous && marker.textContent?.trimStart() === 'plot' &&
+        next !== null && next.textContent !== '\u00a0',
+      );
+    }
   }
 
   connectedCallback() {
@@ -127,6 +145,7 @@ export class MathFieldElement extends HTMLElement {
       handlers: {
         ...userHandlers,
         edit: (mq) => {
+          this.updatePlotSpacing();
           this.dispatchEvent(new InputEvent('input', { bubbles: true }));
           userHandlers?.edit?.(mq);
         },
