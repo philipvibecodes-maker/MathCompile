@@ -143,7 +143,12 @@ def _mc_set_figure(value, domain=None):
                 raise ValueError('set plot bounds must be finite and increasing')
             return lo, hi
         # Bounded grids keep even 3-D region sampling responsive.
-        n = 161 if dim == 2 else 35
+        if dim == 2:
+            n = 161
+        else:
+            # Resolve equation surfaces on a finer grid without increasing
+            # the density of inequality point clouds.
+            n = 57 if isinstance(predicate, sp.Equality) else 35
         axes = [np.linspace(*bounds(name), n) for name in names]
         grids = np.meshgrid(*axes, indexing='ij')
         def sample(expr):
@@ -152,13 +157,16 @@ def _mc_set_figure(value, domain=None):
             return np.broadcast_to(np.asarray(result), grids[0].shape)
         def isosurface(values, reference=False):
             color = '#3b82f6' if reference else '#c74440'
-            return go.Isosurface(x=grids[0].ravel().tolist(),
-                y=grids[1].ravel().tolist(), z=grids[2].ravel().tolist(),
-                value=values.ravel().tolist(), isomin=0, isomax=0,
-                surface_count=1, caps=dict(x_show=False, y_show=False, z_show=False),
+            def samples(array):
+                return array.ravel().tolist() if reference else array.ravel().astype(np.float32)
+            return go.Isosurface(x=samples(grids[0]),
+                y=samples(grids[1]), z=samples(grids[2]),
+                value=samples(values), isomin=0, isomax=0,
+                surface_count=1, flatshading=False,
+                caps=dict(x_show=False, y_show=False, z_show=False),
                 colorscale=[[0, color], [1, color]],
-                lighting=dict(ambient=0.25, diffuse=0.75, specular=0.325,
-                              roughness=0.45, fresnel=0.0),
+                lighting=dict(ambient=0.65, diffuse=0.5, specular=0.12,
+                              roughness=0.65, fresnel=0.0),
                 lightposition=dict(x=-1400, y=-800, z=3200),
                 opacity=0.16 if reference else 1,
                 hoverinfo='skip' if reference else 'all',

@@ -49,6 +49,9 @@ for (const [label, latex, type, dim] of [
         expect(xs.every((x, i) => x*x + ys[i]**2 + zs[i]**2 < 1)).toBe(true);
       }
     }
+    if (type === 'isosurface') {
+      expect(trace).toMatchObject({ isomin: 0, isomax: 0, flatshading: false });
+    }
     if (type === 'contour') {
       const contours = trace.contours as Record<string, unknown>;
       if (label === 'circle') {
@@ -142,7 +145,13 @@ for (const [label, expr, contains] of [
     }, String.raw`\text{plot} ${expr}${sampleCube}`);
     const plot = page.locator('.js-plotly-plot');
     await expect(plot).toBeVisible({ timeout: 90_000 });
-    const traces = await plot.evaluate(el => (el as unknown as { data: Record<string, unknown>[] }).data);
+    const readTraces = () => plot.evaluate(el =>
+      (el as unknown as { data?: Record<string, unknown>[] }).data ?? [],
+    );
+    await expect.poll(async () => (await readTraces()).some(
+      t => t.name === 'set (sampled)' && t.type === 'scatter3d',
+    ), { timeout: 30_000 }).toBe(true);
+    const traces = await readTraces();
     const points = traces.find(t => t.name === 'set (sampled)')!;
     expect(points.type).toBe('scatter3d');
     expect(points.mode).toBe('markers');
@@ -163,7 +172,7 @@ for (const [label, expr, contains] of [
       if (contains(x,y,z)) expected++;
     expect(xs.length).toBe(expected);
     const boundary = traces.find(t => t.name === 'set boundary')!;
-    expect(boundary).toMatchObject({ type: 'isosurface', opacity: 0.16, isomin: 0, isomax: 0, hoverinfo: 'skip' });
+    expect(boundary).toMatchObject({ type: 'isosurface', opacity: 0.16, isomin: 0, isomax: 0, flatshading: false, hoverinfo: 'skip' });
     expect((boundary.value as unknown[]).length).toBe(35 ** 3);
     expect(boundary.caps).toMatchObject({ x: { show: false }, y: { show: false }, z: { show: false } });
     if (label === 'punctured ball') expect(boundary.value).toContain(null);
