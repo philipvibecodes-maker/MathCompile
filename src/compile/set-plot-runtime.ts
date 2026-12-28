@@ -93,6 +93,86 @@ if '_mc_desmos_bounds' not in globals():
         fig.update_layout(updatemenus=[dict(buttons=buttons, direction='down',
             active=2, x=0.29, xanchor='left', y=1.12)])
 
+def _mc_level_mesh(axes, values, evaluate):
+    import numpy as np
+
+    # Split each cube along the same body diagonal. Neighboring cubes
+    # then agree on how to split their shared faces.
+    height, depth = values.shape[1:]
+    strides = np.array([height * depth, depth, 1], dtype=np.int64)
+    offsets = np.array([(i, j, k) for i in (0, 1) for j in (0, 1) for k in (0, 1)]) @ strides
+    rows = np.stack([
+        values[i:values.shape[0]-1+i, j:height-1+j, k:depth-1+k]
+        for i in (0, 1) for j in (0, 1) for k in (0, 1)
+    ], axis=-1)
+    active = np.isfinite(rows).all(axis=-1) & (rows < 0).any(axis=-1) & (rows >= 0).any(axis=-1)
+    base = np.argwhere(active) @ strides
+    if not base.size:
+        return np.empty((0, 3)), np.empty((0, 3), dtype=np.int32)
+    cells = base[:, None] + offsets
+    samples = rows[active]
+    field = values.ravel()
+    edge_faces, directions = [], []
+
+    # Encode an edge by its sorted endpoint IDs. Grid samples exactly
+    # on the isovalue share one vertex even across different edges.
+    def edge(a, b):
+        lo, hi = np.minimum(a, b), np.maximum(a, b)
+        lo = np.where(field[hi] == 0, hi, lo)
+        hi = np.where(field[lo] == 0, lo, hi)
+        return lo * field.size + hi
+
+    def coordinates(ids):
+        return np.stack([axis[idx] for axis, idx in zip(axes, np.unravel_index(ids, values.shape))], axis=-1)
+
+    for tet in ((0, 1, 3, 7), (0, 1, 5, 7), (0, 2, 3, 7),
+                (0, 2, 6, 7), (0, 4, 5, 7), (0, 4, 6, 7)):
+        cases = (samples[:, tet] < 0) @ np.array([1, 2, 4, 8])
+        for case in np.unique(cases):
+            if case in (0, 15):
+                continue
+            ids = cells[cases == case][:, tet]
+            inner = [i for i in range(4) if case & (1 << i)]
+            outer = [i for i in range(4) if i not in inner]
+            toward_outside = coordinates(ids[:, outer]).mean(axis=1) - coordinates(ids[:, inner]).mean(axis=1)
+            if len(inner) == 2:
+                a, b = inner
+                c, d = outer
+                ac, ad, bc, bd = (edge(ids[:, i], ids[:, j]) for i, j in ((a, c), (a, d), (b, c), (b, d)))
+                edge_faces.extend((np.column_stack((ac, ad, bd)), np.column_stack((ac, bd, bc))))
+                directions.extend((toward_outside, toward_outside))
+            else:
+                tip, opposite = (inner, outer) if len(inner) == 1 else (outer, inner)
+                edge_faces.append(np.column_stack([edge(ids[:, tip[0]], ids[:, j]) for j in opposite]))
+                directions.append(toward_outside)
+
+    keys, inverse = np.unique(np.concatenate(edge_faces).ravel(), return_inverse=True)
+    start, end = np.divmod(keys, field.size)
+    left, right = coordinates(start), coordinates(end)
+    f_left, f_right = field[start], field[end]
+    # Refine the crossing on each shared edge using the original field.
+    # This helps where linear grid interpolation distorts a tight bend.
+    for _ in range(6):
+        midpoint = (left + right) / 2
+        f_mid = evaluate(*midpoint.T)
+        valid = np.isfinite(f_mid)
+        same_side = (f_mid < 0) == (f_left < 0)
+        move_left, move_right = valid & same_side, valid & ~same_side
+        left = np.where(move_left[:, None], midpoint, left)
+        right = np.where(move_right[:, None], midpoint, right)
+        f_left = np.where(move_left, f_mid, f_left)
+        f_right = np.where(move_right, f_mid, f_right)
+    denom = f_right - f_left
+    fraction = np.divide(-f_left, denom, out=np.zeros(len(keys)), where=denom != 0)
+    vertices = left + fraction[:, None] * (right - left)
+    faces = inverse.reshape(-1, 3)
+    a, b, c = vertices[faces].transpose(1, 0, 2)
+    normals = np.cross(b - a, c - a)
+    flip = (normals * np.concatenate(directions)).sum(axis=1) < 0
+    faces[flip] = faces[flip][:, [0, 2, 1]]
+    return vertices, faces[np.any(normals != 0, axis=1)].astype(np.int32)
+
+
 def _mc_set_figure(value, domain=None, resolution=None):
     import numpy as np
     import plotly.graph_objects as go
@@ -162,24 +242,26 @@ def _mc_set_figure(value, domain=None, resolution=None):
             with np.errstate(all='ignore'):
                 result = sp.lambdify(vars_, expr, 'numpy')(*grids)
             return np.broadcast_to(np.asarray(result), grids[0].shape)
-        def isosurface(values, reference=False):
-            color = '#3b82f6' if reference else '#c74440'
-            def samples(array):
-                return array.ravel().tolist() if reference else array.ravel().astype(np.float32)
-            return go.Isosurface(x=samples(grids[0]),
-                y=samples(grids[1]), z=samples(grids[2]),
-                value=samples(values), isomin=0, isomax=0,
+        def boundary_surface(values):
+            return go.Isosurface(x=grids[0].ravel().tolist(),
+                y=grids[1].ravel().tolist(), z=grids[2].ravel().tolist(),
+                value=values.ravel().tolist(), isomin=0, isomax=0,
                 surface_count=1, flatshading=False,
                 caps=dict(x_show=False, y_show=False, z_show=False),
-                colorscale=[[0, color], [1, color]],
+                colorscale=[[0, '#3b82f6'], [1, '#3b82f6']],
                 lighting=dict(ambient=0.65, diffuse=0.5, specular=0.12,
                               roughness=0.65, fresnel=0.0),
                 lightposition=dict(x=-1400, y=-800, z=3200),
-                opacity=0.16 if reference else 1,
-                hoverinfo='skip' if reference else 'all',
-                showscale=False, name='set boundary' if reference else 'surf')
+                opacity=0.16, hoverinfo='skip',
+                showscale=False, name='set boundary')
         if isinstance(predicate, sp.Equality):
-            values = sample(predicate.lhs - predicate.rhs).astype(float)
+            fnum = sp.lambdify(vars_, predicate.lhs - predicate.rhs, 'numpy')
+
+            def evaluate(*coords):
+                with np.errstate(all='ignore'):
+                    return np.broadcast_to(np.asarray(fnum(*coords)), coords[0].shape)
+
+            values = evaluate(*grids).astype(float)
             values[~np.isfinite(values)] = np.nan
             if dim == 2:
                 trace = go.Contour(x=axes[0].tolist(), y=axes[1].tolist(),
@@ -188,7 +270,14 @@ def _mc_set_figure(value, domain=None, resolution=None):
                     colorscale=[[0, '#3b82f6'], [1, '#3b82f6']],
                     line=dict(color='#3b82f6', width=2))
             else:
-                trace = isosurface(values)
+                vertices, faces = _mc_level_mesh(axes, values, evaluate)
+                trace = go.Mesh3d(x=vertices[:, 0], y=vertices[:, 1], z=vertices[:, 2],
+                    i=faces[:, 0], j=faces[:, 1], k=faces[:, 2],
+                    color='#c74440', flatshading=False,
+                    lighting=dict(ambient=0.45, diffuse=0.65, specular=0.12,
+                                  roughness=0.65, fresnel=0.0),
+                    lightposition=dict(x=-1400, y=-800, z=3200),
+                    showscale=False, name='surf')
         elif dim == 2:
             # Constraint contours shade the side violating the supplied
             # constraint. Invert the relation to fill the requested region.
@@ -226,7 +315,7 @@ def _mc_set_figure(value, domain=None, resolution=None):
                 # Compound regions use the same sampled membership for
                 # their boundary and points (including holes/complements).
                 values = np.where(mask, -1.0, 1.0)
-            boundary = isosurface(values, reference=True)
+            boundary = boundary_surface(values)
             trace = go.Scatter3d(
                 x=grids[0][mask].tolist(), y=grids[1][mask].tolist(),
                 z=grids[2][mask].tolist(), mode='markers', name='set (sampled)',

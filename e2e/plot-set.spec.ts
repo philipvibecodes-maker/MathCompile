@@ -14,8 +14,9 @@ for (const [label, latex, type, dim] of [
   ['implicit disk', String.raw`\text{plot} x^2+y^2<1`, 'contour', 2],
   ['circle', String.raw`\text{plot} \{(x,y): x^2+y^2=1\}`, 'contour', 2],
   ['ball', String.raw`\text{plot} \{(x,y,z): x^2+y^2+z^2<1\}`, 'scatter3d', 3],
-  ['implicit sphere', String.raw`\text{plot} x^2+y^2+z^2=1`, 'isosurface', 3],
-  ['sphere', String.raw`\text{plot} \{(x,y,z): x^2+y^2+z^2=1\}`, 'isosurface', 3],
+  ['implicit sphere', String.raw`\text{plot} x^2+y^2+z^2=1`, 'mesh3d', 3],
+  ['sphere', String.raw`\text{plot} \{(x,y,z): x^2+y^2+z^2=1\}`, 'mesh3d', 3],
+  ['implicit double torus', String.raw`\text{plot} \left(\left(x^2+y^2\right)^2-2\left(x^2-y^2\right)\right)^2+z^2=\frac{1}{4} \text{ for } x\in[-1.6,1.6]\land y\in[-1.6,1.6]\land z\in[-1.6,1.6]\text{ resolution }35`, 'mesh3d', 3],
 ] as const) {
   test(`plots ${label}`, async () => {
     test.setTimeout(180_000);
@@ -49,8 +50,26 @@ for (const [label, latex, type, dim] of [
         expect(xs.every((x, i) => x*x + ys[i]**2 + zs[i]**2 < 1)).toBe(true);
       }
     }
-    if (type === 'isosurface') {
-      expect(trace).toMatchObject({ isomin: 0, isomax: 0, flatshading: false });
+    if (type === 'mesh3d') {
+      expect(trace).toMatchObject({ flatshading: false });
+      const indices = (axis: string) => {
+        const data = trace[axis] as { dtype: string; bdata: string };
+        expect(data.dtype).toBe('i4');
+        return new Int32Array(Uint8Array.from(atob(data.bdata), ch => ch.charCodeAt(0)).buffer);
+      };
+      const a = indices('i'), b = indices('j'), c = indices('k');
+      const vertices = new Set<number>();
+      const edges = new Map<string, number>();
+      for (let i = 0; i < a.length; ++i) {
+        vertices.add(a[i]).add(b[i]).add(c[i]);
+        for (const [u, v] of [[a[i], b[i]], [b[i], c[i]], [c[i], a[i]]]) {
+          const key = u < v ? `${u}:${v}` : `${v}:${u}`;
+          edges.set(key, (edges.get(key) ?? 0) + 1);
+        }
+      }
+      // A closed surface shares each edge between exactly two faces.
+      expect(new Set(edges.values())).toEqual(new Set([2]));
+      expect(vertices.size - edges.size + a.length).toBe(label === 'implicit double torus' ? -2 : 2);
     }
     if (type === 'contour') {
       const contours = trace.contours as Record<string, unknown>;
