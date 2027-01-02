@@ -1340,19 +1340,10 @@ body {
 .calc-side .calc-row-content {
   width: fit-content;
   max-width: 100%;
-  padding: 3px 8px;
+  padding: 4px 8px;
   border-radius: 4px;
   background: color-mix(in srgb, var(--accent) 10%, var(--panel-bg));
   cursor: auto;
-}
-
-.calc-side:has(.calc-math .mq-sup) {
-  padding-top: 0.5em;
-}
-
-.calc-side .calc-row-content:has(.calc-math .mq-sup) {
-  margin-top: -0.75em;
-  padding-top: calc(3px + 0.75em);
 }
 
 .calc-side .calc-result {
@@ -1385,7 +1376,9 @@ body {
     align-self: center;
   }
 
-  & math-field .mq-editable-field {
+  & math-field .mq-editable-field.mq-mount {
+    min-height: 0;
+    height: auto;
     padding-bottom: calc(10px + var(--calc-below-math));
   }
 
@@ -1440,11 +1433,6 @@ body {
 .calc-stacked .calc-output-body {
   align-self: stretch;
   padding: 0;
-}
-
-.calc-rows:has(.calc-math .mq-sup) {
-  padding-top: 0.75em;
-  margin-top: -0.75em;
 }
 
 .calc-rows {
@@ -1522,6 +1510,8 @@ body {
 }
 
 .calc-math.mq-math-mode > .mq-root-block {
+  /* Include MathQuill’s full padded root in the scrollable result. */
+  margin-block: 0 !important;
   width: max-content;
   overflow: visible;
 }
