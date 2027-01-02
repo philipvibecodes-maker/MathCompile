@@ -1442,10 +1442,12 @@ body {
   padding: 0;
 }
 
-.calc-rows {
-  /* MathQuill superscripts can extend above the line box. */
+.calc-rows:has(.calc-math .mq-sup) {
   padding-top: 0.75em;
   margin-top: -0.75em;
+}
+
+.calc-rows {
   min-width: 0;
   display: flex;
   flex-direction: column;
