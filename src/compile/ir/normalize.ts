@@ -1262,6 +1262,13 @@ export function normalizeIR(
     // the declaredFns pre-scan below see the chained-relation shape and
     // never mistake the nested form for an assignment.
     if (h === 'Equal') node = flattenEqual(node);
+    if (h === 'PlotResolution' && atStatement) {
+      const plot = normalize(node[1], true);
+      if (isArray(plot) && head(plot) === 'Plot')
+        return ['Plot', plot[1], plot[2], node[2]];
+      pushIssue('error', 'plot: resolution must follow a plot expression');
+      return ['Error', "'invalid-plot-resolution'"];
+    }
     if (h === 'LetProperties' && atStatement)
       return [h, normalize(node[1], false), node[2]];
     // `\text{plot} <stmt-expr>` — strip the marker before any other

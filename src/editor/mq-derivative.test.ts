@@ -54,6 +54,12 @@ describe('insertion aliases', () => {
     expect(el.value).toBe('\\text{def}\\ g\\left(x\\right)');
   });
 
+  it('expands typed and with spaces inside the text block', () => {
+    const { el, mq } = mountAppField();
+    type(mq, 'xandy');
+    expect(el.value).toBe('x\\text{ and }y');
+  });
+
   it('typed `for` expands to a \\text{for} TextBlock plus a space', () => {
     const { el, mq } = mountAppField();
     // Smart mode autoCommands — no backslash needed, like `int`.
@@ -63,17 +69,17 @@ describe('insertion aliases', () => {
     // Space inside a sup block stays inside — arrow out to baseline
     // first, the same as any autoCommand after a superscript.
     mq.keystroke('Right');
-    type(mq, ' for');
-    expect(el.value).toBe('\\text{plot}\\ x^{2}\\ \\text{for}\\ ');
+    type(mq, 'for');
+    expect(el.value).toBe('\\text{plot}\\ x^{2}\\text{ for }');
     // The caret is after the space — the condition types directly.
     type(mq, 'x');
-    expect(el.value).toBe('\\text{plot}\\ x^{2}\\ \\text{for}\\ x');
+    expect(el.value).toBe('\\text{plot}\\ x^{2}\\text{ for }x');
   });
 
   it('\\for through the latex command input expands the same way', () => {
     const { el, mq } = mountAppField();
     type(mq, '\\for');
     mq.keystroke('Enter');
-    expect(el.value).toBe('\\text{for}\\ ');
+    expect(el.value).toBe('\\text{ for }');
   });
 });

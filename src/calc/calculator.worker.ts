@@ -59,6 +59,7 @@ interface EvalRequest {
 interface InitRequest {
   type: 'init';
   snapshotBase: string;
+  setPlotPython: string;
 }
 
 type WorkerMessage =
@@ -79,6 +80,9 @@ const PYODIDE_BASE = 'https://cdn.jsdelivr.net/pyodide/v0.29.0/full/';
 // from — pinned to the same version scripts/fetch-pyodide-deps.mjs
 // stages into public/wheels/.
 const PLOTLY_WHEEL = 'plotly-7.1.0-py3-none-any.whl';
+
+// Shared source arrives in init so this worker stays classic in Vite dev.
+let setPlotPython = "";
 
 const SETUP_PY = `
 import json
@@ -996,13 +1000,8 @@ def _mc_plot_code(d, c, vars_, comps, bounds, ranges):
     m = _MC_PLOT_MARGIN
     margin = f"dict(l={m['l']}, r={m['r']}, t={m['t']}, b={m['b']})"
     L = [
-        # The shown prelude is from sympy import * under the default
-        # emission, so the block must bind sp itself — and it is true
-        # either way: SETUP_PY ran import sympy as sp.
-        'import sympy as sp',
         'import numpy as _mc_np',
         'import plotly.graph_objects as go',
-        '',
     ]
     # The shown code references the variables and any free names in the
     # expression by name — declare them so the block runs standalone
@@ -1015,7 +1014,6 @@ def _mc_plot_code(d, c, vars_, comps, bounds, ranges):
         L.append(
             f"{', '.join(names)} = sp.symbols('{' '.join(names)}')"
         )
-        L.append('')
     helpers = [_MC_ROWS_SRC]
     if bounds is not None:
         helpers.append(_MC_DESMOS_SRC)
@@ -1024,8 +1022,10 @@ def _mc_plot_code(d, c, vars_, comps, bounds, ranges):
         helpers.append(_MC_VIEWS_SRC)
         helpers.append(_MC_FIELD_SRC)
         helpers.append(_MC_GRIDIMG_SRC)
+    L.append('# Graphing helpers')
     for src in helpers:
-        L += [src.rstrip(), '']
+        L.append(src.strip())
+    L.append('# End graphing helpers')
     L.append(f"fnum = sp.lambdify({params}, {body}, 'numpy')")
 
     def menu(labels, vis_exprs, rel_exprs=None):
@@ -1175,10 +1175,61 @@ def _mc_plot_code(d, c, vars_, comps, bounds, ranges):
         '# the figure dict the frontend hands to plotly.js',
         'fig.to_json()',
     ]
-    return '\\n'.join(L)
+    code = '\\n'.join(L)
+    return code.replace('sp.', '') if _prelude[0] == 'from sympy import *' else code
 
 
 def _mc_plot_payload(v):
+    expr = v['expr']
+    if getattr(expr, 'is_Relational', False) or isinstance(expr, sp.logic.boolalg.BooleanFunction):
+        coords = sorted(expr.free_symbols, key=lambda s: s.name)
+        v = dict(v, expr=sp.ConditionSet(sp.Tuple(*coords), expr))
+    if isinstance(v['expr'], sp.Set):
+        resolution = v.get('resolution')
+        fig, names = _mc_set_figure(v['expr'], v.get('domain'), resolution)
+        settings = ''
+        if isinstance(v['expr'], sp.ConditionSet):
+            settings = 'plot_resolution = ' + repr(resolution) + '  # Samples per axis: 9-241 in 2D, 9-81 in 3D. None uses defaults.\\n'
+        value = v['expr']
+        if isinstance(value, sp.ConditionSet):
+            printer = _MCCodePrinter()
+            condition = value.condition
+            if isinstance(condition, sp.Equality):
+                left, right = map(printer.doprint, condition.args)
+                predicate = f'sp.Eq({left}, {right})'
+            else:
+                predicate = printer.doprint(condition)
+            base = '' if value.base_set == sp.S.UniversalSet else ', ' + printer.doprint(value.base_set)
+            expression = f'sp.ConditionSet({printer.doprint(value.sym)}, {predicate}{base})'
+        else:
+            expression = sp.srepr(value)
+        source = [
+            '# Graphing helpers',
+            _MC_SET_PLOT_SOURCE.strip(),
+            '# End graphing helpers',
+            'plot_value = ' + expression,
+            'plot_domain = ' + repr(v.get('domain')),
+        ]
+        if settings:
+            source.append(settings.rstrip())
+        source.extend([
+            'fig, _ = _mc_set_figure(',
+            '    plot_value,',
+            '    domain=plot_domain,',
+        ])
+        if settings:
+            source.append('    resolution=plot_resolution,')
+        source.extend([')', 'fig.show()'])
+        code = '\\n'.join(source)
+        if _prelude[0] == 'from sympy import *':
+            code = code.replace('sp.', '')
+        return {
+            'plot': {'kind': f'set{len(names)}', 'vars': names,
+                     'label': sp.latex(v['expr']), 'figure': json.loads(fig.to_json())},
+            'code': code,
+        }
+    if v.get('resolution') is not None:
+        raise ValueError('plot: resolution applies to implicit equations and regions')
     vars_, comps, label = _mc_plot_signature(v['expr'])
     d = len(vars_)
     c = len(comps)
@@ -1418,7 +1469,7 @@ async function bootEngine(): Promise<PyodideLike> {
           `import sysconfig, zipfile\nzipfile.ZipFile('/tmp/${PLOTLY_WHEEL}').extractall(sysconfig.get_paths()['purelib'])`,
         );
       }
-      await py.runPythonAsync(SETUP_PY);
+      await py.runPythonAsync(SETUP_PY + '\n_MC_SET_PLOT_SOURCE = ' + JSON.stringify(setPlotPython) + '\nexec(_MC_SET_PLOT_SOURCE)');
       return py;
     } catch (err) {
       console.warn('[calc] snapshot restore failed, cold-booting:', err);
@@ -1431,7 +1482,7 @@ async function bootEngine(): Promise<PyodideLike> {
   await py.runPythonAsync(
     'import micropip\nawait micropip.install("plotly")',
   );
-  await py.runPythonAsync(SETUP_PY);
+  await py.runPythonAsync(SETUP_PY + '\n_MC_SET_PLOT_SOURCE = ' + JSON.stringify(setPlotPython) + '\nexec(_MC_SET_PLOT_SOURCE)');
   return py;
 }
 
@@ -1459,6 +1510,7 @@ scope.onmessage = (e) => {
   const msg = e.data as InitRequest | EvalRequest;
   if (msg.type === 'init') {
     snapshotBase = msg.snapshotBase;
+    setPlotPython = msg.setPlotPython;
     // The main thread posts init right after construction, so boot
     // still overlaps the wasm download with the user's menu
     // interaction the same way an unconditional boot on spawn did.

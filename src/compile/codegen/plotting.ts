@@ -1,3 +1,5 @@
+import { SET_PLOT_PY } from '../set-plot-runtime';
+import { BOOLISH_HEADS } from './heads';
 import type { Issue, MathJson } from '../ir';
 import { vectorMatrixElements } from '../ir/shapes';
 import type { StatementOut } from './types';
@@ -37,6 +39,33 @@ export function plotComponents(expr: MathJson): MathJson[] | undefined {
   if (h === 'List' || h === 'Tuple' || h === 'Sequence')
     return expr.slice(1);
   return [expr];
+}
+
+export const isImplicitPlot = (expr: MathJson): boolean =>
+  BOOLISH_HEADS.has(headOf(expr) ?? '');
+
+// Within a plotted set, parenthesized pairs denote coordinate points.
+// Keep ordinary interval/set semantics outside plot statements unchanged.
+export function plotSetExpression(expr: MathJson): MathJson {
+  if (!isArr(expr)) return expr;
+  const h = headOf(expr);
+  if (h === 'Set') {
+    const coordinate = (n: MathJson): MathJson => {
+      if (!isArr(n)) return n;
+      if (headOf(n) === 'Element') return ['Element', coordinate(n[1]), n[2]];
+      if (headOf(n) === 'Interval' && n.slice(1).every((x) => isHead(x, 'Open')))
+        return ['Tuple', ...n.slice(1).map((x) => (x as MathJson[])[1])];
+      if (headOf(n) === 'Matrix') {
+        const c = plotComponents(n);
+        if (c) return ['Tuple', ...c];
+      }
+      return n;
+    };
+    return ['Set', ...expr.slice(1).map(coordinate)];
+  }
+  if (['Union', 'Intersection', 'SetMinus', 'Complement'].includes(h ?? ''))
+    return [expr[0], ...expr.slice(1).map(plotSetExpression)];
+  return expr;
 }
 
 // A `\text{plot} … \text{for} cond` domain as per-variable bounds:
@@ -183,8 +212,34 @@ export function emitPlotPython(
   emitted: string,
   emitter: PlotEmitter,
   domain?: Map<string, { lo?: string; hi?: string }>,
+  resolution?: number,
 ): StatementOut {
   const sp = emitter.scope.qualified ? 'sp.' : '';
+  const relation = isImplicitPlot(expr);
+  if (headOf(expr) === 'Set' || relation) {
+    const variables = [...new Set(freeNames(expr))].sort();
+    const value = relation
+      ? `${sp}ConditionSet((${variables.map((name) => emitter.scope.ident(name)).join(', ')}), ${emitted})`
+      : emitted;
+    const dom = `{${[...(domain ?? [])].map(([v, r]) =>
+      `${JSON.stringify(v)}: (${r.lo ?? 'None'}, ${r.hi ?? 'None'})`).join(', ')}}`;
+    return { lines: [
+      ...(sp ? SET_PLOT_PY : SET_PLOT_PY.replaceAll('sp.', '')).trim().split('\n'),
+      `plot_value = ${value}`,
+      `plot_domain = ${dom}`,
+      ...(relation ? [`plot_resolution = ${resolution ?? 'None'}  # Samples per axis: 9-241 in 2D, 9-81 in 3D. None uses defaults.`] : []),
+      'fig, _ = _mc_set_figure(',
+      '    plot_value,',
+      '    domain=plot_domain,',
+      ...(relation ? ['    resolution=plot_resolution,'] : []),
+      ')',
+      'fig.show()',
+    ], plot: true };
+  }
+  if (resolution !== undefined) {
+    emitter.scope.flag('error', 'plot: resolution applies to implicit equations and regions');
+    return { lines: [] };
+  }
   const lambda = isHead(expr, 'Function') ? expr : undefined;
   const body = lambda?.[1] ?? expr;
   const params = lambda?.slice(2).filter(isStr);

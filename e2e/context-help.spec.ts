@@ -119,6 +119,22 @@ test('the field height stays fixed as the strip fades in and out', async () => {
   expect(on).toBe(off);
 });
 
+test('plot markers have visible spacing with or without an explicit LaTeX space', async () => {
+  const mf = cell(page);
+  const gap = () => mf.locator('.mq-text-mode').evaluate(marker =>
+    marker.nextElementSibling!.getBoundingClientRect().left - marker.getBoundingClientRect().right,
+  );
+  await setValue(mf, String.raw`\text{plot}x^2`);
+  await expect.poll(gap).toBeGreaterThan(3);
+  await expect.poll(() => mf.evaluate(el => (el as unknown as { value: string }).value))
+    .toBe(String.raw`\text{plot}x^{2}`);
+
+  await setValue(mf, String.raw`\text{plot}\ x^2`);
+  await expect.poll(gap).toBeCloseTo(0);
+  await setValue(mf, String.raw`\text{plot }x^2`);
+  await expect.poll(gap).toBeCloseTo(0);
+});
+
 test('caret after a \\text{plot} marker shows the for-domain hints', async () => {
   const mf = cell(page);
   await setValue(mf, '\\text{plot} x^2');

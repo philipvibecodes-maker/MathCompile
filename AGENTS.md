@@ -473,5 +473,3 @@ GitHub Pages via `.github/workflows/deploy.yml` (push to `main` → build →
 bundle is emitted under the Pages subpath; `vite.config.ts` defaults `base`
 to `/` when `BASE_PATH` is unset, so dev/e2e/perf are unaffected. Requires
 repo Settings → Pages → Source = "GitHub Actions".
-
-

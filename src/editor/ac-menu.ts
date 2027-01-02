@@ -82,7 +82,7 @@ export function attachAutocompleteMenu(field: MathFieldElement) {
     ctx = readCompletionContext(field);
     if (!ctx || suppressed) return hide();
     if (ctx.kind === 'word' && ctx.prefix.length < 2) return hide();
-    items = matchCompletions(ctx.prefix, 8, loadCompletionUsage());
+    items = matchCompletions(ctx.prefix, 8, loadCompletionUsage(), field.value);
     if (!items.length) return hide();
     sel = Math.min(sel, items.length - 1);
     menu.replaceChildren(...items.map(row));

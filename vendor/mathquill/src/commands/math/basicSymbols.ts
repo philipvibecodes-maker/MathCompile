@@ -452,6 +452,11 @@ class Letter extends Variable {
           new Fragment(l, this).remove();
           cursor[L] = (l as MQNode)[L];
 
+          // Only bare typing expands and. Explicit \and remains logical wedge.
+          if (str === 'and') {
+            cursor.parent.writeLatex(cursor, '\\text{ and }');
+            return;
+          }
           var cmd = LatexCmds[str];
           var node;
           if (isMQNodeClass(cmd)) {

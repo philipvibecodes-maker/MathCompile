@@ -11,6 +11,14 @@ const names = (prefix: string, usage: Record<string, number> = {}) =>
   matchCompletions(prefix, 8, usage).map((c) => c.name);
 
 describe('matchCompletions', () => {
+  it('suggests resolution once in a plot', () => {
+    const plot = String.raw`\text{plot} x^2+y^2=1`;
+    const matches = (latex: string) => matchCompletions('res', 8, {}, latex).map(c => c.name);
+    expect(matches(plot)[0]).toBe('resolution');
+    expect(matches('x=1')).not.toContain('resolution');
+    expect(matches(plot + String.raw`\text{ resolution }70`)).not.toContain('resolution');
+  });
+
   it('an exact name always wins the top slot', () => {
     // '\in' is a real catalog item — it must outrank the longer 'int'
     // family so typing \in accepts ∈, not an integral.

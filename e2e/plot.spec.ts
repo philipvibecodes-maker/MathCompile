@@ -334,6 +334,8 @@ test('a \\text{for} domain sets the sampled window', async ({ page }) => {
     timeout: 60_000,
   });
   await expect(page.locator('.js-plotly-plot')).toHaveCount(2);
+  // Plotly mounts both containers before the worker replaces the interim plots.
+  await expect(page.locator('.plot-interim')).toHaveCount(0, { timeout: 60_000 });
   await expect(page.locator('.issue-error')).toHaveCount(0);
 
   // The scatter's x samples run 0→5, not the default -10→10.

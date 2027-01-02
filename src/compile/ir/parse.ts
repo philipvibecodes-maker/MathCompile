@@ -241,6 +241,36 @@ export function parseCellLatex(latex: string): MathJson | undefined {
           ? undefined
           : pythonSourceNode(code);
       }
+      // A leading plot marker before braces makes CE interpret the set
+      // as a conditional application (When/Piecewise). Parse its operand
+      // separately, then restore the marker for statement normalization.
+      const plotMark = /^\s*\\text\s*\{\s*plot\s*\}(?:\s|\\ )*/.exec(s);
+      const resolution = plotMark && /\\text\s*\{\s*resolution\s*\}(.*)$/.exec(s);
+      const plotSource = resolution ? s.slice(0, resolution.index) : s;
+      const operand = plotMark && plotSource.slice(plotMark[0].length);
+      if (operand?.includes(',')) {
+        let depth = 0;
+        let inDomain = false;
+        const normalized = operand.replace(/\\[{}]|[()[\]{},]/g, (token, offset: number) => {
+          if (token !== ',') {
+            depth += '([{'.includes(token.slice(-1)) ? 1 : -1;
+          } else if (depth === 0) {
+            if (inDomain || TEXT_FOR.test(operand.slice(0, offset))) return '\\land ';
+            inDomain = true;
+            return '\\text{ for }';
+          }
+          return token;
+        });
+        if (normalized !== operand) return parseStatement(plotMark![0] + normalized + s.slice(plotSource.length));
+      }
+      const wrapResolution = (plot: MathJson): MathJson => resolution
+        ? ['PlotResolution', plot, Number(
+          /^\s*(?:\\ )*\s*=?\s*(\d+)\s*$/.exec(resolution[1])?.[1] ?? 0,
+        )]
+        : plot;
+      if (operand && /^(?:\\left\s*)?(?:\\\{|\[)/.test(operand))
+        return wrapResolution(['InvisibleOperator', "'plot'", parseStatement(operand)]);
+      if (resolution) return wrapResolution(parseStatement(plotSource));
       const letMark = LET_STMT_MARK.exec(s);
       if (letMark) {
         const rest = s.slice(letMark[0].length);
@@ -263,11 +293,6 @@ export function parseCellLatex(latex: string): MathJson | undefined {
           rest === '' ? undefined : parseStatement(rest, 'items'),
         ] as MathJson;
       }
-      // CE treats a bracket immediately after a text literal as an operator.
-      // Parse the bracket-led plot expression separately, including its domain.
-      const bracketPlot = /^\\text\s*\{\s*plot\s*\}(?:\s|\\ )*(?=(?:\\left\s*)?\[)/.exec(s);
-      if (bracketPlot)
-        return ['InvisibleOperator', "'plot'", parseStatement(s.slice(bracketPlot[0].length))];
       return parseStatement(s);
     })
     .filter((n): n is MathJson => n !== undefined);

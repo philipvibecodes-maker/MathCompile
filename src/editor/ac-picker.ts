@@ -72,8 +72,8 @@ export function attachSymbolPicker(field: MathFieldElement) {
     // with no cap so the grid still shows every hit in rank order.
     const usage = loadCompletionUsage();
     items = input.value.trim()
-      ? matchCompletions(input.value.trim(), COMPLETIONS.length, usage)
-      : matchCompletions('', COMPLETIONS.length, usage);
+      ? matchCompletions(input.value.trim(), COMPLETIONS.length, usage, field.value)
+      : matchCompletions('', COMPLETIONS.length, usage, field.value);
     sel = Math.min(sel, Math.max(0, items.length - 1));
     grid.replaceChildren(...items.map(card));
     revealInPopup(grid, grid.children[sel]);

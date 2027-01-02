@@ -9193,6 +9193,11 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                             ;
                         new Fragment(l, this).remove();
                         cursor[L] = l[L];
+                        // Only bare typing expands and. Explicit \and remains logical wedge.
+                        if (str === 'and') {
+                            cursor.parent.writeLatex(cursor, '\\text{ and }');
+                            return;
+                        }
                         var cmd = LatexCmds[str];
                         var node;
                         if (isMQNodeClass(cmd)) {
@@ -13906,6 +13911,19 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
         };
         return PlotAlias;
     }(MQSymbol));
+    var ResolutionAlias = /** @class */ (function (_super) {
+        __extends(ResolutionAlias, _super);
+        function ResolutionAlias() {
+            return _super !== null && _super.apply(this, arguments) || this;
+        }
+        ResolutionAlias.prototype.createLeftOf = function (cursor) {
+            cursor.parent.writeLatex(cursor, '\\text{ resolution }');
+        };
+        return ResolutionAlias;
+    }(MQSymbol));
+    LatexCmds.resolution = function () {
+        return new ResolutionAlias('\\text{ resolution }', h('span', { class: 'mq-text-mode' }, [h.text('resolution')]), 'resolution', 'resolution');
+    };
     LatexCmds.plot = function () {
         return new PlotAlias('\\text{plot}', h('span', { class: 'mq-text-mode' }, [h.text('plot')]), 'plot', 'plot');
     };
@@ -13925,7 +13943,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
             return _super !== null && _super.apply(this, arguments) || this;
         }
         ForAlias.prototype.createLeftOf = function (cursor) {
-            cursor.parent.writeLatex(cursor, '\\text{for}\\ ');
+            cursor.parent.writeLatex(cursor, '\\text{ for }');
         };
         return ForAlias;
     }(MQSymbol));

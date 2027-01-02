@@ -1065,6 +1065,9 @@ export const NOTATION: Notation[] = [
   { name: 'ForAll', callTier: true },
   { name: 'Exists', callTier: true },
   {
+    name: 'And', heads: ['And'], commands: ['and'],
+  },
+  {
     name: 'Comprehension',
     callTier: true,
     commands: ['for'],
@@ -1165,7 +1168,7 @@ const STRUCTURAL_HEADS = [
   'BigUnion', 'BigIntersection',
   'Subset', 'SubsetEqual', 'Superset', 'SupersetEqual',
   'NotSubset', 'NotSubsetNotEqual', 'NotSuperset', 'NotSupersetNotEqual',
-  'And', 'Or', 'Not', 'Which', 'Piecewise',
+  'Or', 'Not', 'Which', 'Piecewise',
   // 'Condition' is a Set literal's predicate child
   'Condition', 'Complement', 'Difference',
   // statement-level IR — 'DepVar' and 'IC' are the child shapes inside
