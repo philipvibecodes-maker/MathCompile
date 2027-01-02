@@ -52,7 +52,7 @@ export interface CalcRowErr {
    * indicator would pin. Undefined = not line-bound. */
   line?: number;
 }
-export type CalcRow = CalcRowOk | CalcRowErr;
+export type CalcRow = (CalcRowOk | CalcRowErr) & { line?: number };
 
 export interface CalcResult {
   rows: CalcRow[];
@@ -244,7 +244,7 @@ export function evaluate(
               (b.line ?? Number.MAX_SAFE_INTEGER),
           )
           .map(({ row, line }) =>
-            row.ok || line === undefined ? row : { ...row, line },
+            line === undefined ? row : { ...row, line },
           );
         resolve({ rows: merged, code });
       },
