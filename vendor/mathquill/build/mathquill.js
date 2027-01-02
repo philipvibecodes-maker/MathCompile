@@ -9193,6 +9193,11 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                             ;
                         new Fragment(l, this).remove();
                         cursor[L] = l[L];
+                        // Only bare typing expands and. Explicit \and remains logical wedge.
+                        if (str === 'and') {
+                            cursor.parent.writeLatex(cursor, '\\text{ and }');
+                            return;
+                        }
                         var cmd = LatexCmds[str];
                         var node;
                         if (isMQNodeClass(cmd)) {
@@ -13925,7 +13930,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
             return _super !== null && _super.apply(this, arguments) || this;
         }
         ForAlias.prototype.createLeftOf = function (cursor) {
-            cursor.parent.writeLatex(cursor, '\\text{for}\\ ');
+            cursor.parent.writeLatex(cursor, '\\text{ for }');
         };
         return ForAlias;
     }(MQSymbol));

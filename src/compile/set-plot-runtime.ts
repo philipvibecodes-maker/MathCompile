@@ -333,6 +333,19 @@ def _mc_set_figure(value, domain=None, resolution=None):
         fig.add_trace(trace)
         _mc_desmos_sheet(fig, bounds3)
         _mc_desmos_scene(fig, bounds3)
+        if trace.type == 'mesh3d':
+            surface = next(i for i, item in enumerate(fig.data) if item.name == 'surf')
+            buttons = [
+                dict(label=label, method='restyle',
+                     args=[{'lighting.ambient': ambient, 'lighting.diffuse': diffuse}, [surface]])
+                for label, ambient, diffuse in [
+                    ('Lighting: balanced', 0.45, 0.65),
+                    ('Lighting: soft shadows', 0.65, 0.50),
+                    ('Lighting: deep shadows', 0.25, 0.85),
+                ]
+            ]
+            fig.layout.updatemenus += (dict(buttons=buttons, active=0, x=0.54,
+                                            xanchor='left', y=1.12),)
     else:
         fig = go.Figure(trace)
     fig.update_layout(margin=dict(l=40, r=10, t=30, b=40), showlegend=False)

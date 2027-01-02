@@ -368,6 +368,14 @@ export function applyActiveMenus(
     // Mark the row so the menu's own active highlight matches the
     // trace/relayout state we're about to apply by hand.
     menu.active = a;
+    const [patch, indices] = button.args;
+    if (button.method === "restyle" && isObj(patch) && Array.isArray(indices)) {
+      for (const index of indices) {
+        const trace = figure.data[index];
+        if (trace) for (const [key, value] of Object.entries(patch)) setDeep(trace, key, value);
+      }
+      return;
+    }
     for (const arg of button.args as unknown[]) {
       if (!isObj(arg)) continue;
       if (Array.isArray(arg.visible)) {

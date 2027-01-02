@@ -634,7 +634,7 @@
       onpointerdown={onSideGripDown}
     ></div>
     {#if zoomText}
-      <div class="plot-zoom">{zoomText}</div>
+      <div class="plot-zoom">Ctrl + drag to pan · {zoomText}</div>
     {/if}
   {/if}
 </div>

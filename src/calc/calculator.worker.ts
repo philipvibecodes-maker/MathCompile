@@ -1190,11 +1190,15 @@ def _mc_plot_payload(v):
     if isinstance(v['expr'], sp.Set):
         resolution = v.get('resolution')
         fig, names = _mc_set_figure(v['expr'], v.get('domain'), resolution)
-        resolution_arg = '' if resolution is None else ', resolution=' + repr(resolution)
+        resolution_arg = ''
+        settings = ''
+        if isinstance(v['expr'], sp.ConditionSet):
+            settings = 'plot_resolution = ' + repr(resolution) + '  # Samples per axis: 9-241 in 2D, 9-81 in 3D. None uses defaults.\\n'
+            resolution_arg = ', resolution=plot_resolution'
         return {
             'plot': {'kind': f'set{len(names)}', 'vars': names,
                      'label': sp.latex(v['expr']), 'figure': json.loads(fig.to_json())},
-            'code': 'import sympy as sp\\nfrom sympy import *\\n' + _MC_SET_PLOT_SOURCE + '\\nfig, _ = _mc_set_figure(' + sp.srepr(v['expr']) + ', ' + repr(v.get('domain')) + resolution_arg + ')\\nfig.show()',
+            'code': 'import sympy as sp\\nfrom sympy import *\\n' + _MC_SET_PLOT_SOURCE + '\\n' + settings + 'fig, _ = _mc_set_figure(' + sp.srepr(v['expr']) + ', ' + repr(v.get('domain')) + resolution_arg + ')\\nfig.show()',
         }
     if v.get('resolution') is not None:
         raise ValueError('plot: resolution applies to implicit equations and regions')

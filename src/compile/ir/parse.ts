@@ -248,6 +248,21 @@ export function parseCellLatex(latex: string): MathJson | undefined {
       const resolution = plotMark && /\\text\s*\{\s*resolution\s*\}(.*)$/.exec(s);
       const plotSource = resolution ? s.slice(0, resolution.index) : s;
       const operand = plotMark && plotSource.slice(plotMark[0].length);
+      if (operand?.includes(',')) {
+        let depth = 0;
+        let inDomain = false;
+        const normalized = operand.replace(/\\[{}]|[()[\]{},]/g, (token, offset: number) => {
+          if (token !== ',') {
+            depth += '([{'.includes(token.slice(-1)) ? 1 : -1;
+          } else if (depth === 0) {
+            if (inDomain || TEXT_FOR.test(operand.slice(0, offset))) return '\\land ';
+            inDomain = true;
+            return '\\text{ for }';
+          }
+          return token;
+        });
+        if (normalized !== operand) return parseStatement(plotMark![0] + normalized + s.slice(plotSource.length));
+      }
       const wrapResolution = (plot: MathJson): MathJson => resolution
         ? ['PlotResolution', plot, Number(
           /^\s*(?:\\ )*\s*=?\s*(\d+)\s*$/.exec(resolution[1])?.[1] ?? 0,

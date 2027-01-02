@@ -226,7 +226,8 @@ export function emitPlotPython(
     return { lines: [
       'import sympy as sp',
       ...SET_PLOT_PY.trim().split('\n'),
-      `fig, _ = _mc_set_figure(${value}, ${dom}${resolution === undefined ? '' : `, resolution=${resolution}`})`,
+      ...(relation ? [`plot_resolution = ${resolution ?? 'None'}  # Samples per axis: 9-241 in 2D, 9-81 in 3D. None uses defaults.`] : []),
+      `fig, _ = _mc_set_figure(${value}, ${dom}${relation ? ', resolution=plot_resolution' : ''})`,
       'fig.show()',
     ], plot: true };
   }

@@ -1521,7 +1521,7 @@ LatexCmds.plot = () =>
 // \text{for}, so stored latex canonicalizes on the next save.
 class ForAlias extends MQSymbol {
   createLeftOf(cursor: Cursor) {
-    cursor.parent.writeLatex(cursor, '\\text{for}\\ ');
+    cursor.parent.writeLatex(cursor, '\\text{ for }');
   }
 }
 LatexCmds.for = () =>
