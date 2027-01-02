@@ -437,7 +437,7 @@ function layoutMenus(
 // the top-right modebar take a fixed number of pixels.
 function arrangePlotControls(layout: Record<string, unknown>, width: number) {
   const menus = layoutMenus(layout);
-  if (!menus.length) return;
+  if (!menus.some(menu => Array.isArray(menu.buttons) && menu.buttons.length)) return;
   const margin = isObj(layout.margin) ? layout.margin : {};
   const paper = Math.max(1, width - Number(margin.l ?? 40) - Number(margin.r ?? 10));
   const toolbar = 210;
