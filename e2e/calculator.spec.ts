@@ -716,3 +716,46 @@ test('reload evaluates each persisted cell to its own result', async () => {
     exprRows.nth(1).locator('.calc-row').first(),
   ).toContainText('18', { timeout: 90_000 });
 });
+
+test('rightward answers leave blank lines open and clear tall results', async () => {
+  test.setTimeout(120_000);
+  const mf = cell(0);
+  await mf.click();
+  await mf.pressSequentially("1");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await mf.pressSequentially("2");
+  await page.keyboard.press("Enter");
+  await mf.pressSequentially("3");
+  await setTarget("calculator");
+  const answers = page.locator('.calc-row');
+  await expect(answers).toHaveCount(3, { timeout: 90_000 });
+  await answers.nth(1).evaluate(el => el.style.minHeight = '120px');
+  const inputs = mf.locator(".mq-displaylines tr");
+  await expect.poll(async () => {
+    const second = await answers.nth(1).boundingBox();
+    const third = await inputs.nth(2).boundingBox();
+    const fourth = await inputs.nth(3).boundingBox();
+    return Math.abs(second!.y - third!.y) < 5 && fourth!.y >= second!.y + second!.height - 1;
+  }).toBe(true);
+});
+
+test('matrix errors share one arrow and clear the caret help', async () => {
+  test.setTimeout(120_000);
+  const mf = cell(0);
+  await mf.evaluate((el) => {
+    (el as { value: string }).value = String.raw`\begin{pmatrix} & \\ & \end{pmatrix}`;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await setTarget('calculator');
+  await mf.locator('.mq-matrix td').first().click();
+  await page.keyboard.type("x");
+  await page.keyboard.press("Backspace");
+  const help = mf.locator('.caret-help.on');
+  await expect(help).toBeVisible();
+  const errors = page.locator('.calc-row .issue-line');
+  await expect(errors.nth(1)).toBeVisible({ timeout: 90_000 });
+  await expect(page.locator('.calc-operator')).toHaveCount(1);
+  const last = await errors.last().boundingBox();
+  expect((await help.boundingBox())!.y).toBeGreaterThanOrEqual(last!.y + last!.height);
+});

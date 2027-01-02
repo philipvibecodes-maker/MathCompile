@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { alignAnswers } from "../editor/align-answers";
   import {
     calcEngine,
     evaluate,
@@ -21,6 +22,19 @@
   } = $props();
 
   let rows = $state<CalcRow[]>([]);
+  const groups = $derived.by(() => {
+    const result: CalcRow[][] = [];
+    for (const row of rows) {
+      const previous = result.at(-1);
+      if (sideBySide && cell.kind === 'math' && !row.ok && row.line !== undefined &&
+          previous && !previous[0].ok && previous[0].line === row.line) {
+        previous.push(row);
+      } else {
+        result.push([row]);
+      }
+    }
+    return result;
+  });
   let pending = $state(false);
   // True while the shown rows came from the interim engine —
   // they're estimates, so the UI marks them until SymPy rows land.
@@ -208,12 +222,14 @@
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to focus the scroll region.) -->
       <div
         class="calc-rows"
+        use:alignAnswers={sideBySide && cell.kind === 'math' ? groups.map(group => group[0].line) : []}
         class:pending={pending}
         role="region"
         aria-label="Calculator results"
         tabindex="0"
       >
-        {#each rows as row, i (i)}
+        {#each groups as group, i (i)}
+          {@const row = group[0]}
           <div class="calc-row" class:updating={i === 0 && pending && !interim}>
             {#if sideBySide && cell.kind === 'math' && !row.stdout && (!row.ok || row.plot === undefined)}
               <span class="calc-operator">{row.ok && row.equalsResult ? '=' : '⇒'}</span>
@@ -239,19 +255,23 @@
                   </div>
                 {/if}
               {:else if !row.ok}
-                <div
-                  class="issue-line issue-{(row.severity ?? 'error') === 'error'
-                    ? 'error'
-                    : 'note'}"
-                >
-                  {#if (row.severity ?? 'error') === 'error'}
-                    <span class="parse-error-icon" aria-hidden="true">!</span>
-                  {:else}
-                    <span class="note-icon" aria-hidden="true">i</span>
+                {#each group as issue}
+                  {#if !issue.ok}
+                    <div
+                      class="issue-line issue-{(issue.severity ?? 'error') === 'error'
+                        ? 'error'
+                        : 'note'}"
+                    >
+                      {#if (issue.severity ?? 'error') === 'error'}
+                        <span class="parse-error-icon" aria-hidden="true">!</span>
+                      {:else}
+                        <span class="note-icon" aria-hidden="true">i</span>
+                      {/if}
+                      <code class="issue-text">{issue.line === undefined ? issue.error : `Line ${issue.line + 1}: ${issue.error}`}</code>
+                      <CopyButton text={issue.error} />
+                    </div>
                   {/if}
-                  <code class="issue-text">{row.line === undefined ? row.error : `Line ${row.line + 1}: ${row.error}`}</code>
-                  <CopyButton text={row.error} />
-                </div>
+                {/each}
               {/if}
             </div>
             {#if i === 0 && pending && !interim}

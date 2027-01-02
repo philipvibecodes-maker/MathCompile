@@ -2513,3 +2513,37 @@ math-field :is(.mq-percent, .mq-percent + .mq-cursor)
   text-decoration: underline dotted var(--danger);
   text-underline-offset: 0.16em;
 }
+
+.cell-stack.calc-side {
+  container-type: inline-size;
+}
+
+.calc-side .caret-help {
+  width: 100cqi;
+  box-sizing: border-box;
+  flex-wrap: wrap;
+  align-content: center;
+  gap: 0 14px;
+  height: var(--calc-below-math, 20px);
+}
+
+.calc-side:has(.mq-root-block > .mq-displaylines) {
+  & > .cell-input,
+  & .calc-output-body {
+    align-self: start;
+  }
+}
+
+.calc-side:has(.calc-operator):not(:has(.plot-view)) > .cell-input {
+  align-self: stretch;
+}
+
+.calc-side math-field:has(.caret-help) {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.calc-side:has(.mq-displaylines) math-field:has(.caret-help) {
+  justify-content: flex-start;
+}
