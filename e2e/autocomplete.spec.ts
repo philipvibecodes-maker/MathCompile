@@ -333,3 +333,14 @@ test('Backspace in the picker search does not delete an empty cell', async () =>
   await expect(cell(page, 0)).toHaveCount(1);
   await expect(picker(page)).toBeVisible();
 });
+
+test('resolution completes in a plot and accepts a sample count', async () => {
+  const field = page.locator('math-field').first();
+  await field.click();
+  await page.keyboard.type('plotx=y res');
+  await expect(menu(page).locator('.mc-ac-name').first()).toHaveText('resolution');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('70');
+  expect(await field.evaluate(el => (el as HTMLElement & { value: string }).value))
+    .toContain(String.raw`\text{ resolution }70`);
+});

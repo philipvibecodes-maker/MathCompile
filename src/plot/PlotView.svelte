@@ -35,6 +35,7 @@
   // right-edge grips. Width is capped by the row's available space.
   let height = $state(500);
   let width = $state(780);
+  let plotWidth = $state(780);
   const MIN_H = 160;
   const MAX_H = 1200;
   const MIN_W = 240;
@@ -481,7 +482,7 @@
     const P = Plotly;
     const dark = appStore.darkMode;
     if (!target || !P) return;
-    const { data, layout } = themedFigure(p, dark);
+    const { data, layout } = themedFigure(p, dark, plotWidth);
     applyModeAxes({ data, layout });
     // Freshest read first — if the outgoing render still has its
     // menus, their actives beat the stored selection.
@@ -589,7 +590,7 @@
   });
 </script>
 
-<div class="plot-view" style:width="{width}px">
+<div class="plot-view" bind:clientWidth={plotWidth} style:width="{width}px">
   {#if failed && !ecRendered}
     <div class="plot-fail">couldn't render the plot: {failed}</div>
   {:else}

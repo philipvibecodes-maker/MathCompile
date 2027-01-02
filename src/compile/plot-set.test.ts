@@ -38,14 +38,18 @@ describe('set plots', () => {
     expect(code(String.raw`\text{plot} x^2+y^2+z^2 < 1`))
       .toBe('_mc_display_value = _mc_plot(Lt(x**2 + y**2 + z**2, 1))');
     const out = compileWorksheet([{ json: parseCellLatex(String.raw`\text{plot} x^2+y^2=1`) }], 'python', { importAll: false });
-    expect(out.cellLines[0]).toContain('fig, _ = _mc_set_figure(sp.ConditionSet((x, y), sp.Eq(x**2 + y**2, 1)), {}, resolution=plot_resolution)');
+    expect(out.cellLines[0]).toContain('plot_value = sp.ConditionSet((x, y), sp.Eq(x**2 + y**2, 1))');
+    expect(out.cellLines[0]).toContain('plot_domain = {}');
+    expect(out.cellLines[0]).toContain('    resolution=plot_resolution,');
   });
   it('passes per-axis resolution through the calculator and standalone Python exporters', () => {
     const latex = String.raw`\text{plot} x^2+y^2+z^2=1 \text{ for } -2<x<2 \text{ resolution } 65`;
     expect(code(latex)).toBe('_mc_display_value = dict(_mc_plot(Eq(x**2 + y**2 + z**2, 1), {"x": (-2, 2)}), resolution=65)');
     const out = compileWorksheet([{ json: parseCellLatex(latex) }], 'python', { importAll: false });
     expect(out.cellLines[0]).toContainEqual(expect.stringContaining('plot_resolution = 65'));
-    expect(out.cellLines[0]).toContain('fig, _ = _mc_set_figure(sp.ConditionSet((x, y, z), sp.Eq(x**2 + y**2 + z**2, 1)), {"x": (-2, 2)}, resolution=plot_resolution)');
+    expect(out.cellLines[0]).toContain('plot_value = sp.ConditionSet((x, y, z), sp.Eq(x**2 + y**2 + z**2, 1))');
+    expect(out.cellLines[0]).toContain('plot_domain = {"x": (-2, 2)}');
+    expect(out.cellLines[0]).toContain('    resolution=plot_resolution,');
   });
   it('supports resolution on a set-builder with the explicit plot shortcut space', () => {
     expect(code(String.raw`\text{plot}\ \{(x,y,z): x^2+y^2+z^2<1\}\text{resolution}\ 25`))
@@ -70,7 +74,8 @@ describe('set plots', () => {
   });
   it('exports executable set plotting code', () => {
     const out = compileWorksheet([{ json: parseCellLatex(String.raw`\text{plot} \{(1,2),(3,4)\}`) }], 'python', { importAll: false });
-    expect(out.cellLines[0]).toContain('fig, _ = _mc_set_figure(sp.FiniteSet((1, 2), (3, 4)), {})');
+    expect(out.cellLines[0]).toContain('plot_value = sp.FiniteSet((1, 2), (3, 4))');
+    expect(out.cellLines[0]).toContain('plot_domain = {}');
     expect(out.cellLines[0]).toContain('fig.show()');
     expect(out.issues.filter(i => i.severity === 'error')).toEqual([]);
   });

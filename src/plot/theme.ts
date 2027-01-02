@@ -148,7 +148,7 @@ const cloneFigure = (v: unknown): unknown =>
         )
       : v;
 
-export function themedFigure(plot: PlotData, dark: boolean) {
+export function themedFigure(plot: PlotData, dark: boolean, width = 780) {
   const t = dark ? DARK : LIGHT;
   // Deep-clone the worker payload before plotly touches it. The figure
   // lives in the reactive row store, and plotly writes back into the
@@ -226,6 +226,7 @@ export function themedFigure(plot: PlotData, dark: boolean) {
     }
     layout[key] = scene;
   }
+  arrangePlotControls(layout, width);
   // Menu panels follow the theme (--panel-bg/--border values from
   // index.css). Plotly draws the active/hovered row with a hardcoded
   // light fill (#F4FAFF) — in dark mode PlotView's CSS re-flattens
@@ -236,6 +237,16 @@ export function themedFigure(plot: PlotData, dark: boolean) {
     menu.bordercolor ??= dark ? '#3b4048' : '#d4d4d4';
     if (!isObj(menu.font)) menu.font = {};
     (menu.font as Record<string, unknown>).color ??= t.font;
+  }
+  if (Array.isArray(layout.sliders)) {
+    for (const slider of layout.sliders) {
+      if (!isObj(slider)) continue;
+      slider.font = { color: t.font, ...(isObj(slider.font) ? slider.font : {}) };
+      slider.bgcolor ??= dark ? '#3b4048' : '#d4d4d4';
+      slider.activebgcolor ??= t.font;
+      slider.bordercolor ??= t.font;
+      slider.tickcolor ??= t.font;
+    }
   }
   // Legend sits over the plot — a mostly-opaque themed panel keeps its
   // entries readable over traces/heatmaps. A mode menu can flip
@@ -419,4 +430,51 @@ function layoutMenus(
     } else if (isObj(entry)) out.push(entry);
   }
   return out;
+}
+
+
+// Plotly positions controls in paper fractions, but their labels and
+// the top-right modebar take a fixed number of pixels.
+function arrangePlotControls(layout: Record<string, unknown>, width: number) {
+  const menus = layoutMenus(layout);
+  if (!menus.length) return;
+  const margin = isObj(layout.margin) ? layout.margin : {};
+  const paper = Math.max(1, width - Number(margin.l ?? 40) - Number(margin.r ?? 10));
+  const toolbar = 210;
+  let left = 0;
+  let row = 0;
+  function place(control: Record<string, unknown>, size: number, bottom: number) {
+    if (left + size > paper - (row === 0 ? toolbar : 0)) {
+      row++;
+      left = 0;
+    }
+    Object.assign(control, {
+      x: left / paper, xanchor: 'left', y: 1, yanchor: 'bottom',
+      pad: { b: bottom + 52 * row, t: 0, l: 0, r: 0 },
+    });
+    left += size + 12;
+  }
+  for (const menu of menus) {
+    const labels = Array.isArray(menu.buttons) ? menu.buttons.map(b => String(b.label)) : [];
+    const label = Array.isArray(layout.annotations) && layout.annotations.find(a =>
+      isObj(a) && (a.text === 'mode' || a.text === 'aspect') &&
+      Math.abs(Number(a.x) - Number(menu.x)) < 0.015);
+    const caption = label ? String(label.text) : '';
+    const gap = caption ? caption.length * 7 + 6 : 0;
+    const size = Math.max(...labels.map(l => l.length), 4) * 7 + 42;
+    place(menu, size + gap, 23);
+    if (label) {
+      Object.assign(label, { x: menu.x, xanchor: 'left', y: 1, yanchor: 'bottom', yshift: 31 + 52 * row });
+      menu.x = Number(menu.x) + gap / paper;
+    }
+  }
+  if (Array.isArray(layout.sliders)) {
+    for (const slider of layout.sliders) {
+      const size = Math.min(210, paper);
+      place(slider, size, 8);
+      slider.lenmode = 'pixels';
+      slider.len = size;
+    }
+  }
+  layout.margin = { ...margin, t: Math.max(Number(margin.t ?? 0), 78 + row * 52) };
 }

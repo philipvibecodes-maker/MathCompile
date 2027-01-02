@@ -1346,6 +1346,15 @@ body {
   cursor: auto;
 }
 
+.calc-side:has(.calc-math .mq-sup) {
+  padding-top: 0.5em;
+}
+
+.calc-side .calc-row-content:has(.calc-math .mq-sup) {
+  margin-top: -0.75em;
+  padding-top: calc(3px + 0.75em);
+}
+
 .calc-side .calc-result {
   min-height: var(--calc-line-min-height);
   align-items: baseline;

@@ -309,6 +309,7 @@ export function shownPrograms(
   const lastIdx = prog.cells.length - 1;
   // Statement lines for one cell. Display capture is already explicit in
   // each statement's executable code; there is no second hidden program.
+  const helpers = new Set<string>();
   const stmtLines = (
     c: CalcWorksheetProgram['cells'][number],
     i: number,
@@ -316,18 +317,22 @@ export function shownPrograms(
     c.statements.flatMap((s, si) => {
       if (s.error !== undefined || s.code === '') return [];
       const over = i === lastIdx ? rowCode?.[si] : undefined;
-      if (over !== undefined) return [over];
+      if (over !== undefined) {
+        const body = over.replace(/^# Graphing helpers\n[\s\S]*?^# End graphing helpers\n/m, (block) => {
+          helpers.add(block.trimEnd());
+          return '';
+        });
+        return [body];
+      }
       return [s.code];
     });
   const marker = (i: number) => (prog.cells.length > 1 ? [`# cell ${i + 1}`] : []);
-  const code = [
-    ...prog.prelude,
-    ...prog.cells.flatMap((c, i) => [
-      ...marker(i),
-      ...c.defs,
-      ...stmtLines(c, i),
-    ]),
-  ].join('\n');
+  const cells = prog.cells.flatMap((c, i) => [
+    ...marker(i),
+    ...c.defs,
+    ...stmtLines(c, i),
+  ]);
+  const code = [...prog.prelude, ...helpers, ...cells].join('\n');
   return { code };
 }
 

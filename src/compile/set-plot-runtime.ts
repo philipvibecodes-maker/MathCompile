@@ -274,7 +274,9 @@ def _mc_set_figure(value, domain=None, resolution=None):
                 trace = go.Mesh3d(x=vertices[:, 0], y=vertices[:, 1], z=vertices[:, 2],
                     i=faces[:, 0], j=faces[:, 1], k=faces[:, 2],
                     color='#c74440', flatshading=False,
-                    lighting=dict(ambient=0.45, diffuse=0.65, specular=0.12,
+                    # Tiny triangles near grid corners still have valid normals.
+                    lighting=dict(facenormalsepsilon=1e-15, vertexnormalsepsilon=1e-13,
+                                  ambient=0.45, diffuse=0.65, specular=0.12,
                                   roughness=0.65, fresnel=0.0),
                     lightposition=dict(x=-1400, y=-800, z=3200),
                     showscale=False, name='surf')
@@ -344,8 +346,18 @@ def _mc_set_figure(value, domain=None, resolution=None):
                     ('Lighting: deep shadows', 0.25, 0.85),
                 ]
             ]
-            fig.layout.updatemenus += (dict(buttons=buttons, active=0, x=0.54,
+            fig.layout.updatemenus[-1].x = 0.18
+            fig.layout.updatemenus += (dict(buttons=buttons, active=0, x=0.39,
                                             xanchor='left', y=1.12),)
+            steps = [
+                dict(label=f'1e-{power}', method='restyle',
+                     args=[{'lighting.vertexnormalsepsilon': 10.0 ** -power}, [surface]])
+                for power in range(15, 10, -1)
+            ]
+            fig.update_layout(sliders=[dict(
+                active=2, steps=steps, x=0.67, len=0.33, y=1.12, yanchor='top',
+                currentvalue=dict(prefix='Vertex threshold: '),
+                font=dict(size=11), pad=dict(t=0), transition=dict(duration=0))])
     else:
         fig = go.Figure(trace)
     fig.update_layout(margin=dict(l=40, r=10, t=30, b=40), showlegend=False)

@@ -14,7 +14,7 @@ for (const [label, latex, type, dim] of [
   ['implicit disk', String.raw`\text{plot} x^2+y^2<1`, 'contour', 2],
   ['circle', String.raw`\text{plot} \{(x,y): x^2+y^2=1\}`, 'contour', 2],
   ['ball', String.raw`\text{plot} \{(x,y,z): x^2+y^2+z^2<1\}`, 'scatter3d', 3],
-  ['implicit sphere', String.raw`\text{plot} x^2+y^2+z^2=1`, 'mesh3d', 3],
+  ['implicit sphere', String.raw`\text{plot} x^2+y^2+z^2=1 \text{ resolution }70`, 'mesh3d', 3],
   ['sphere', String.raw`\text{plot} \{(x,y,z): x^2+y^2+z^2=1\}`, 'mesh3d', 3],
   ['implicit double torus', String.raw`\text{plot} \left(\left(x^2+y^2\right)^2-2\left(x^2-y^2\right)\right)^2+z^2=\frac{1}{4} \text{ for } x\in[-1.6,1.6]\land y\in[-1.6,1.6]\land z\in[-1.6,1.6]\text{ resolution }35`, 'mesh3d', 3],
 ] as const) {
@@ -34,12 +34,61 @@ for (const [label, latex, type, dim] of [
       )?.type;
     }), { timeout: 30_000 }).toBe(type);
     await expect(page.locator('.calc-error')).toHaveCount(0);
+    if (label === 'implicit double torus') {
+      await page.getByLabel('Show generating code').check();
+      const code = page.locator('.calc-code');
+      const fold = code.getByTitle('Toggle graphing helpers');
+      await expect(fold).toHaveAttribute('aria-expanded', 'false');
+      await expect(code).not.toContainText('def _mc_set_figure');
+      await expect(code).toContainText('resolution=plot_resolution,');
+      await expect(code).toContainText('**');
+      await expect(code).not.toContainText('Pow(');
+      await expect(code).not.toContainText('Add(');
+      const preview = await code.locator('code').innerText();
+      expect(preview).toMatch(/# Graphing helpers ⋯\n\S/);
+      expect(preview.indexOf('# Graphing helpers')).toBeLessThan(preview.indexOf('plot_value ='));
+      await fold.click();
+      await expect(code).toContainText('def _mc_set_figure');
+    }
     const trace = await page.evaluate(() => {
       const gd = document.querySelector('.js-plotly-plot') as unknown as { data: Record<string, unknown>[] };
       return gd.data.find((item) =>
         ['set', 'set (sampled)', 'surf'].includes(String(item.name ?? ''))
       )!;
     });
+    if (label === 'implicit sphere') {
+      const slider = page.locator('.slider-group');
+      await expect(slider).toContainText('Vertex threshold: 1e-13');
+      const lighting = page.locator('.updatemenu-header').filter({ hasText: 'Lighting:' }).first();
+      const menuBox = (await lighting.boundingBox())!;
+      const sliderBox = (await slider.boundingBox())!;
+      const toolbar = (await page.locator('.modebar').first().boundingBox())!;
+      expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(sliderBox.x);
+      expect(sliderBox.x + sliderBox.width).toBeLessThan(toolbar.x);
+      expect(Math.abs(menuBox.y + menuBox.height / 2 - sliderBox.y - sliderBox.height / 2)).toBeLessThan(4);
+      expect(trace.lighting).toMatchObject({ facenormalsepsilon: 1e-15, vertexnormalsepsilon: 1e-13 });
+      // Headless Chromium can overlay the controls with Plotly's WebGL warning.
+      for (const fraction of [0.99, 0.01]) {
+        await slider.locator('.slider-rail-touch-rect').evaluate((rail, fraction) => {
+          const box = rail.getBoundingClientRect();
+          const mouse = {
+            bubbles: true, clientX: box.left + box.width * fraction,
+            clientY: box.top + box.height / 2,
+          };
+          rail.dispatchEvent(new MouseEvent('mousedown', mouse));
+          window.dispatchEvent(new MouseEvent('mouseup', mouse));
+        }, fraction);
+        await expect.poll(() => page.evaluate(() => {
+          const gd = document.querySelector('.js-plotly-plot') as unknown as {
+            data: { name: string; lighting: Record<string, number> }[];
+          };
+          return gd.data.find(t => t.name === 'surf')?.lighting;
+        })).toMatchObject({
+          facenormalsepsilon: 1e-15,
+          vertexnormalsepsilon: fraction > 0.5 ? 1e-11 : 1e-15,
+        });
+      }
+    }
     if (type.startsWith('scatter')) {
       expect(trace.mode).toBe('markers');
       const xs = trace.x as number[];
@@ -97,6 +146,21 @@ for (const [label, latex, type, dim] of [
         };
         return [gd.layout?.scene?.xaxis?.visible, gd.layout?.scene?.camera?.eye?.x];
       })).toEqual([false, 0.35]);
+    }
+    if (label === 'implicit sphere') {
+      const slider = page.locator('.slider-group');
+      const lighting = page.locator('.updatemenu-header').filter({ hasText: 'Lighting:' }).first();
+      for (const width of [560, 360]) {
+        await page.locator('.plot-view').first().evaluate((el, w) => {
+          el.style.width = w + 'px';
+        }, width);
+        await expect.poll(async () => {
+          const control = (await slider.boundingBox())!;
+          const menu = (await lighting.boundingBox())!;
+          const plot = (await page.locator('.plot-view').first().boundingBox())!;
+          return control.y + control.height <= menu.y && control.x + control.width <= plot.x + width;
+        }).toBe(true);
+      }
     }
   });
 }

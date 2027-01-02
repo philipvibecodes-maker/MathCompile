@@ -224,10 +224,15 @@ export function emitPlotPython(
     const dom = `{${[...(domain ?? [])].map(([v, r]) =>
       `${JSON.stringify(v)}: (${r.lo ?? 'None'}, ${r.hi ?? 'None'})`).join(', ')}}`;
     return { lines: [
-      'import sympy as sp',
-      ...SET_PLOT_PY.trim().split('\n'),
+      ...(sp ? SET_PLOT_PY : SET_PLOT_PY.replaceAll('sp.', '')).trim().split('\n'),
+      `plot_value = ${value}`,
+      `plot_domain = ${dom}`,
       ...(relation ? [`plot_resolution = ${resolution ?? 'None'}  # Samples per axis: 9-241 in 2D, 9-81 in 3D. None uses defaults.`] : []),
-      `fig, _ = _mc_set_figure(${value}, ${dom}${relation ? ', resolution=plot_resolution' : ''})`,
+      'fig, _ = _mc_set_figure(',
+      '    plot_value,',
+      '    domain=plot_domain,',
+      ...(relation ? ['    resolution=plot_resolution,'] : []),
+      ')',
       'fig.show()',
     ], plot: true };
   }

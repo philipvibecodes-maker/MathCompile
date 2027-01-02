@@ -1500,6 +1500,19 @@ class PlotAlias extends MQSymbol {
     cursor.parent.writeLatex(cursor, '\\text{plot}\\ ');
   }
 }
+class ResolutionAlias extends MQSymbol {
+  createLeftOf(cursor: Cursor) {
+    cursor.parent.writeLatex(cursor, '\\text{ resolution }');
+  }
+}
+LatexCmds.resolution = () =>
+  new ResolutionAlias(
+    '\\text{ resolution }',
+    h('span', { class: 'mq-text-mode' }, [h.text('resolution')]) as HTMLElement,
+    'resolution',
+    'resolution'
+  );
+
 LatexCmds.plot = () =>
   new PlotAlias(
     '\\text{plot}',

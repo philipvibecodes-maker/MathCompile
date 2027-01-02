@@ -57,6 +57,7 @@ export const COMPLETIONS: CompletionItem[] = [
   { name: 'mod', hint: 'remainder', preview: 'a \\bmod b' },
   { name: 'let', hint: 'declare a symbol assumption', preview: '\\text{let} ' },
   { name: 'plot', hint: 'plot a function', preview: '\\text{plot} ' },
+  { name: 'resolution', hint: 'samples per plot axis', preview: '\\text{ resolution }' },
   { name: 'for', hint: 'domain condition', preview: '\\text{for} ' },
   { name: 'solve', hint: 'solve equations', preview: '\\text{solve} ' },
   { name: 'dsolve', hint: 'solve an ODE', preview: '\\text{dsolve} ' },
@@ -285,12 +286,19 @@ export function matchCompletions(
   prefix: string,
   limit = 8,
   usage: Record<string, number> = {},
+  latex = '',
 ): CompletionItem[] {
   const p = prefix.toLowerCase();
-  if (!p) return COMPLETIONS.slice(0, limit);
+  const canSetResolution = /^\s*\\text\s*\{\s*plot\s*\}/.test(latex)
+    && !/\\text\s*\{\s*resolution\s*\}/.test(latex);
   const scored: { c: CompletionItem; i: number; s: number }[] = [];
   for (let i = 0; i < COMPLETIONS.length; i += 1) {
     const c = COMPLETIONS[i];
+    if (c.name === 'resolution' && !canSetResolution) continue;
+    if (!p) {
+      scored.push({ c, i, s: 0 });
+      continue;
+    }
     const name = c.name.toLowerCase();
     let s: number | null;
     if (name === p) s = 10000;

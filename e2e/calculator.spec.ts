@@ -116,7 +116,7 @@ test('calculator evaluates a typed expression through SymPy', async () => {
   ).toContainText('4');
 });
 
-test('nested exponents fit inside the calculator scroll area', async () => {
+test('nested exponents fit inside the shaded calculator result', async () => {
   test.setTimeout(90_000);
   await setTarget('calculator');
   await cell(0).evaluate((el) => {
@@ -126,7 +126,19 @@ test('nested exponents fit inside the calculator scroll area', async () => {
   const rows = page.locator('.calc-rows:not(.pending)').first();
   const exponent = rows.locator('.mq-sup var').filter({ hasText: 'P' }).first();
   await expect(exponent).toBeVisible({ timeout: 60_000 });
-  expect((await exponent.boundingBox())!.y).toBeGreaterThanOrEqual((await rows.boundingBox())!.y);
+  const inputX = cell(0).locator('var').filter({ hasText: 'x' }).first();
+  const outputX = rows.locator('.calc-math var').filter({ hasText: 'x' }).first();
+  const input = (await inputX.boundingBox())!;
+  const output = (await outputX.boundingBox())!;
+  expect(Math.abs(input.y + input.height / 2 - output.y - output.height / 2)).toBeLessThan(2);
+  const background = rows.locator('.calc-row-content').first();
+  const stack = page.locator(".cell-stack.calc-side").first();
+  expect((await background.boundingBox())!.y).toBeGreaterThanOrEqual(
+    (await stack.boundingBox())!.y + 4,
+  );
+  expect((await exponent.boundingBox())!.y).toBeGreaterThanOrEqual(
+    (await background.boundingBox())!.y + 3,
+  );
 });
 
 test('calculator renders an approximate value for irrationals', async () => {

@@ -1000,13 +1000,8 @@ def _mc_plot_code(d, c, vars_, comps, bounds, ranges):
     m = _MC_PLOT_MARGIN
     margin = f"dict(l={m['l']}, r={m['r']}, t={m['t']}, b={m['b']})"
     L = [
-        # The shown prelude is from sympy import * under the default
-        # emission, so the block must bind sp itself — and it is true
-        # either way: SETUP_PY ran import sympy as sp.
-        'import sympy as sp',
         'import numpy as _mc_np',
         'import plotly.graph_objects as go',
-        '',
     ]
     # The shown code references the variables and any free names in the
     # expression by name — declare them so the block runs standalone
@@ -1019,7 +1014,6 @@ def _mc_plot_code(d, c, vars_, comps, bounds, ranges):
         L.append(
             f"{', '.join(names)} = sp.symbols('{' '.join(names)}')"
         )
-        L.append('')
     helpers = [_MC_ROWS_SRC]
     if bounds is not None:
         helpers.append(_MC_DESMOS_SRC)
@@ -1028,8 +1022,10 @@ def _mc_plot_code(d, c, vars_, comps, bounds, ranges):
         helpers.append(_MC_VIEWS_SRC)
         helpers.append(_MC_FIELD_SRC)
         helpers.append(_MC_GRIDIMG_SRC)
+    L.append('# Graphing helpers')
     for src in helpers:
-        L += [src.rstrip(), '']
+        L.append(src.strip())
+    L.append('# End graphing helpers')
     L.append(f"fnum = sp.lambdify({params}, {body}, 'numpy')")
 
     def menu(labels, vis_exprs, rel_exprs=None):
@@ -1179,7 +1175,8 @@ def _mc_plot_code(d, c, vars_, comps, bounds, ranges):
         '# the figure dict the frontend hands to plotly.js',
         'fig.to_json()',
     ]
-    return '\\n'.join(L)
+    code = '\\n'.join(L)
+    return code.replace('sp.', '') if _prelude[0] == 'from sympy import *' else code
 
 
 def _mc_plot_payload(v):
@@ -1190,15 +1187,46 @@ def _mc_plot_payload(v):
     if isinstance(v['expr'], sp.Set):
         resolution = v.get('resolution')
         fig, names = _mc_set_figure(v['expr'], v.get('domain'), resolution)
-        resolution_arg = ''
         settings = ''
         if isinstance(v['expr'], sp.ConditionSet):
             settings = 'plot_resolution = ' + repr(resolution) + '  # Samples per axis: 9-241 in 2D, 9-81 in 3D. None uses defaults.\\n'
-            resolution_arg = ', resolution=plot_resolution'
+        value = v['expr']
+        if isinstance(value, sp.ConditionSet):
+            printer = _MCCodePrinter()
+            condition = value.condition
+            if isinstance(condition, sp.Equality):
+                left, right = map(printer.doprint, condition.args)
+                predicate = f'sp.Eq({left}, {right})'
+            else:
+                predicate = printer.doprint(condition)
+            base = '' if value.base_set == sp.S.UniversalSet else ', ' + printer.doprint(value.base_set)
+            expression = f'sp.ConditionSet({printer.doprint(value.sym)}, {predicate}{base})'
+        else:
+            expression = sp.srepr(value)
+        source = [
+            '# Graphing helpers',
+            _MC_SET_PLOT_SOURCE.strip(),
+            '# End graphing helpers',
+            'plot_value = ' + expression,
+            'plot_domain = ' + repr(v.get('domain')),
+        ]
+        if settings:
+            source.append(settings.rstrip())
+        source.extend([
+            'fig, _ = _mc_set_figure(',
+            '    plot_value,',
+            '    domain=plot_domain,',
+        ])
+        if settings:
+            source.append('    resolution=plot_resolution,')
+        source.extend([')', 'fig.show()'])
+        code = '\\n'.join(source)
+        if _prelude[0] == 'from sympy import *':
+            code = code.replace('sp.', '')
         return {
             'plot': {'kind': f'set{len(names)}', 'vars': names,
                      'label': sp.latex(v['expr']), 'figure': json.loads(fig.to_json())},
-            'code': 'import sympy as sp\\nfrom sympy import *\\n' + _MC_SET_PLOT_SOURCE + '\\n' + settings + 'fig, _ = _mc_set_figure(' + sp.srepr(v['expr']) + ', ' + repr(v.get('domain')) + resolution_arg + ')\\nfig.show()',
+            'code': code,
         }
     if v.get('resolution') is not None:
         raise ValueError('plot: resolution applies to implicit equations and regions')

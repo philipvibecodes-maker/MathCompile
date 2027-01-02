@@ -196,6 +196,7 @@
   // The shown program and its folded regions: the helper block and
   // every prior cell's section start collapsed; this cell's section
   // always stays expanded.
+  let openGraphs = $state<Record<string, boolean>>({});
   const shownCode = $derived(cellCode);
   const codeSplit = $derived(splitHelperBlock(shownCode));
   const codeSections = $derived(
@@ -367,12 +368,17 @@
                   class={tok.cls ? `tok-${tok.cls}` : undefined}
                   >{tok.text}</span
                 >{/each}{#if s === codeSections.length - 1 || openCells[s]}{#if sec.marker !==
-                    '' && sec.body !== ''}{'\n'}{/if}{#each highlightPython(
-                    sec.body,
+                    '' && sec.body !== ''}{'\n'}{/if}{#each sec.body.split(/^# Graphing helpers\n([\s\S]*?)^# End graphing helpers/m) as part, k}{@const key = s + ':' + k}{#if k % 2}<button type="button" class="code-fold"
+                      title="Toggle graphing helpers"
+                      aria-expanded={!!openGraphs[key]}
+                      onclick={() => (openGraphs[key] = !openGraphs[key])}
+                      >{openGraphs[key] ? '▾' : '▸'}</button
+                    ><span class="code-helper"># Graphing helpers</span>{#if !openGraphs[key]}<span class="code-elide"> ⋯</span>{/if}{/if}{#if k % 2 === 0 || openGraphs[key]}{#each highlightPython(
+                    k % 2 ? '\n' + part.trimEnd() : part,
                   ) as tok, j (j)}<span
                     class={tok.cls ? `tok-${tok.cls}` : undefined}
                     >{tok.text}</span
-                  >{/each}{:else if sec.body !== ''}<span
+                  >{/each}{/if}{/each}{:else if sec.body !== ''}<span
                   class="code-elide"> ⋯</span>{/if}{#if s <
                 codeSections.length - 1}{'\n'}{/if}{/each}</code
           ></pre>
