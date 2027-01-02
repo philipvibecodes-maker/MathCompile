@@ -141,6 +141,22 @@ test('nested exponents fit inside the shaded calculator result', async () => {
   );
 });
 
+test('a transposed matrix stays centered on the calculator operator', async () => {
+  test.setTimeout(90_000);
+  await setTarget('calculator');
+  await cell(0).evaluate((el) => {
+    (el as HTMLElement & { value: string }).value = String.raw`\begin{pmatrix}1&2\\3&4\end{pmatrix}^{T}`;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const row = page.locator('.calc-rows:not(.pending) .calc-row').first();
+  await expect(row.locator('.mq-matrix')).toBeVisible({ timeout: 60_000 });
+  const operator = (await row.locator('.calc-operator').boundingBox())!;
+  for (const matrix of [cell(0).locator('.mq-matrix'), row.locator('.mq-matrix')]) {
+    const box = (await matrix.boundingBox())!;
+    expect(Math.abs(box.y + box.height / 2 - operator.y - operator.height / 2)).toBeLessThan(2);
+  }
+});
+
 test('calculator renders an approximate value for irrationals', async () => {
   await setTarget('calculator');
 
