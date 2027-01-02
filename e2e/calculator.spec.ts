@@ -116,6 +116,19 @@ test('calculator evaluates a typed expression through SymPy', async () => {
   ).toContainText('4');
 });
 
+test('nested exponents fit inside the calculator scroll area', async () => {
+  test.setTimeout(90_000);
+  await setTarget('calculator');
+  await cell(0).evaluate((el) => {
+    (el as HTMLElement & { value: string }).value = String.raw`\left(x^{2}\right)^{P}`;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const rows = page.locator('.calc-rows:not(.pending)').first();
+  const exponent = rows.locator('.mq-sup var').filter({ hasText: 'P' }).first();
+  await expect(exponent).toBeVisible({ timeout: 60_000 });
+  expect((await exponent.boundingBox())!.y).toBeGreaterThanOrEqual((await rows.boundingBox())!.y);
+});
+
 test('calculator renders an approximate value for irrationals', async () => {
   await setTarget('calculator');
 
